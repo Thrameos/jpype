@@ -15,7 +15,9 @@
 **************************************************************************** */
 package org.jpype;
 
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.InputStreamReader;
 import java.lang.reflect.Constructor;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -25,6 +27,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import org.testng.SkipException;
 import org.testng.annotations.Test;
 
 import static org.testng.Assert.assertEquals;
@@ -139,11 +142,72 @@ public class MainInterpreterCloseNGTest
     assertTrue(out.contains("atexit: ran"), out);
   }
 
-  private static String runChild(String source) throws Exception
+  // The JVM owns SIGINT and SIGTERM when it hosts Python: they stop it as
+  // they would without Python, whether Python is running or closed.
+  private static final String CHILD_SIGNAL = String.join("\n",
+          "import org.jpype.*;",
+          "public class Child {",
+          "  public static void main(String[] args) throws Exception {",
+          "    MainInterpreter main = MainInterpreter.getInstance();",
+          "    main.start();",
+          "    if (args[0].equals(\"close\"))",
+          "      main.close();",
+          "    System.out.println(\"ready\");",
+          "    System.out.flush();",
+          "    Thread.sleep(60000);",
+          "  }",
+          "}",
+          "");
+
+  @Test(timeOut = 300000)
+  public void testSignalsStopTheJvm() throws Exception
+  {
+    if (File.separatorChar == '\\')
+      throw new SkipException("POSIX signals");
+    for (String mode : new String[]{"open", "close"})
+    {
+      for (String signal : new String[]{"INT", "TERM"})
+      {
+        // A process started with SIGINT ignored (a background job) passes
+        // that on, and the JVM keeps it ignored.
+        if (signal.equals("INT") && sigintIgnored())
+          continue;
+        Process p = startChild(CHILD_SIGNAL, mode);
+        BufferedReader reader = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8));
+        StringBuilder out = new StringBuilder();
+        String line;
+        while ((line = reader.readLine()) != null && !line.equals("ready"))
+          out.append(line).append('\n');
+        assertEquals(line, "ready", out.toString());
+        new ProcessBuilder("kill", "-" + signal, Long.toString(p.pid())).start().waitFor();
+        assertTrue(p.waitFor(30, TimeUnit.SECONDS), mode + " " + signal + " did not stop the JVM");
+        reader.lines().forEach(l -> out.append(l).append('\n'));
+        // 128 + signal number, as for a JVM without Python.
+        assertEquals(p.exitValue(), signal.equals("INT") ? 130 : 143, mode + " " + signal + "\n" + out);
+      }
+    }
+  }
+
+  private static boolean sigintIgnored() throws Exception
+  {
+    Path status = Paths.get("/proc/self/status");
+    if (!Files.exists(status))
+      return false;
+    for (String line : Files.readAllLines(status))
+    {
+      if (line.startsWith("SigIgn:"))
+        return (Long.parseLong(line.substring(7).trim(), 16) & (1L << 1)) != 0;
+    }
+    return false;
+  }
+
+  private static Process startChild(String source, String... args) throws Exception
   {
     Path dir = Files.createTempDirectory("jpype-close");
     Path child = dir.resolve("Child.java");
     Files.write(child, source.getBytes(StandardCharsets.UTF_8));
+    child.toFile().deleteOnExit();
+    dir.toFile().deleteOnExit();
     String jar = Paths.get(MainInterpreter.class.getProtectionDomain()
             .getCodeSource().getLocation().toURI()).toString();
 
@@ -159,18 +223,16 @@ public class MainInterpreterCloseNGTest
         cmd.add("-D" + key + "=" + e.getValue());
     }
     cmd.add(child.toString());
+    cmd.addAll(java.util.Arrays.asList(args));
+    return new ProcessBuilder(cmd).redirectErrorStream(true).start();
+  }
 
-    try
-    {
-      Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
-      String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-      assertTrue(p.waitFor(60, TimeUnit.SECONDS), out);
-      assertEquals(p.exitValue(), 0, out);
-      return out;
-    } finally
-    {
-      Files.delete(child);
-      Files.delete(dir);
-    }
+  private static String runChild(String source) throws Exception
+  {
+    Process p = startChild(source);
+    String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+    assertTrue(p.waitFor(60, TimeUnit.SECONDS), out);
+    assertEquals(p.exitValue(), 0, out);
+    return out;
   }
 }

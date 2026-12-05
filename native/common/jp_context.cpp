@@ -453,7 +453,9 @@ void JPContext::attachJVM(JNIEnv* env)
 	// JPJavaFrame::outer()) requires m_Running; startJVM() sets it after a
 	// successful launch, and an attached JVM is already running.
 	m_Running = true;
-	initializeResources(env, false);
+	// The JVM owns SIGINT and SIGTERM when it hosts Python: install no
+	// handlers that forward them to Python (interrupt=true).
+	initializeResources(env, true);
 }
 
 void JPContext::detachJVM()

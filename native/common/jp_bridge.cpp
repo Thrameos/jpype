@@ -308,6 +308,9 @@ JNIEXPORT jobject JNICALL Java_org_jpype_internal_NativeLauncherControl_startMai
 			PyConfig_InitPythonConfig(&config);
 
 		// 2. Set Booleans
+		// The JVM owns SIGINT and SIGTERM; Python's own SIGINT handler would
+		// replace the JVM's, so Ctrl-C no longer stopped the JVM.
+		config.install_signal_handlers = 0;
 		config.faulthandler = faulthandler;
 		config.quiet = quiet;
 		config.site_import = site_import;
