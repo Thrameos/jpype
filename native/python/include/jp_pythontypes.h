@@ -405,9 +405,31 @@ private:
 #else
     PyThreadState* m_NewState;
     PyThreadState* m_PriorState;
+    PyThreadState* m_Bound;
     bool m_UseGILState;
 #endif
 };
+
+#if PY_VERSION_HEX>=0x030c0000
+/**
+ * Gives the calling thread back the PyGILState thread state it had before
+ * it used a subinterpreter's thread state.
+ *
+ * Attaching a thread state (PyThreadState_Swap(), PyEval_RestoreThread(),
+ * Py_NewInterpreterFromConfig()) makes it the thread's PyGILState thread
+ * state, taking that from the one PyGILState_Ensure() found before, and
+ * deleting it leaves the thread with none.  On the thread that started
+ * Python that was its main-interpreter thread state, so after a
+ * subinterpreter was used there, main-interpreter calls ran in the
+ * subinterpreter, or on a new temporary thread state each time.
+ *
+ * The calling thread must be detached.
+ *
+ * @param bound is PyGILState_GetThisThreadState() from before; it must
+ * still exist.
+ */
+void JPPy_restoreGILStateBinding(PyThreadState* bound);
+#endif
 
 /** * Used when leaving Python to enter a potentially blocking external call (like Java).
  * Releases the active interpreter's GIL, allowing other Python threads to execute.

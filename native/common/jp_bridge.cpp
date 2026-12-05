@@ -88,12 +88,13 @@ static void convertException(JNIEnv *env, JPBaseError& ex)
 // thread state; the calling thread is left detached.  The Java exception describing the failure is set aside while
 // the interpreter is finalized (teardown may release Java references) and
 // rethrown afterwards.
-static void abortSubInterpreter(JNIEnv *env, PyThreadState *tstate)
+static void abortSubInterpreter(JNIEnv *env, PyThreadState *tstate, PyThreadState *bound)
 {
 	jthrowable pending = env->ExceptionOccurred();
 	env->ExceptionClear();
 	Py_EndInterpreter(tstate);
 	PyThreadState_Swap(nullptr);
+	JPPy_restoreGILStateBinding(bound);
 	if (pending != nullptr)
 		env->Throw(pending);
 	else
@@ -443,6 +444,9 @@ JNIEXPORT jobject JNICALL Java_org_jpype_internal_NativeLauncherControl_startSub
 #else
 
 	PyThreadState *tstate = NULL;
+	// Creating the subinterpreter binds its thread state to this thread for
+	// PyGILState; put back the one that was bound before.
+	PyThreadState *bound = PyGILState_GetThisThreadState();
 	try
 	{
 		// CPython's Python/pylifecycle.c's init_interp_settings() enforces
@@ -492,7 +496,7 @@ JNIEXPORT jobject JNICALL Java_org_jpype_internal_NativeLauncherControl_startSub
 		// any failure path - don't dereference a null context here.
 		if (context == nullptr)
 		{
-			abortSubInterpreter(env, tstate);
+			abortSubInterpreter(env, tstate, bound);
 			return nullptr;
 		}
 		// Remember the interpreter's original thread state so finishSub() can
@@ -501,6 +505,7 @@ JNIEXPORT jobject JNICALL Java_org_jpype_internal_NativeLauncherControl_startSub
 		// Next, we need to release the state so we can return to Java.
 		jobject javaContext = context->getJavaContext();
 		PyThreadState_Swap(nullptr);
+		JPPy_restoreGILStateBinding(bound);
 		return javaContext;
 	}
 	catch (JPBaseError& ex)
@@ -509,13 +514,13 @@ JNIEXPORT jobject JNICALL Java_org_jpype_internal_NativeLauncherControl_startSub
 		// holds its GIL; report the error, then dispose of the interpreter.
 		convertException(env, ex);
 		if (tstate != NULL)
-			abortSubInterpreter(env, tstate);
+			abortSubInterpreter(env, tstate, bound);
 	}
 	catch (...)
 	{
 		fail(env, "C++ exception during subinterpreter start");
 		if (tstate != NULL)
-			abortSubInterpreter(env, tstate);
+			abortSubInterpreter(env, tstate, bound);
 	}
 	return nullptr;
 #endif
@@ -566,6 +571,12 @@ JNIEXPORT void JNICALL Java_org_jpype_internal_NativeLauncherControl_finishSub
 	PyThreadState *current = _PyThreadState_GetCurrent();
 	PyThreadState *restoreTo = nullptr;
 	PyThreadState *tstate;
+	// Attaching root_tstate below binds it to this thread for PyGILState;
+	// put back the one that was bound before, unless it is one of the
+	// interpreter's own, which end with it.
+	PyThreadState *bound = PyGILState_GetThisThreadState();
+	if (bound != nullptr && bound->interp == st->interp_state)
+		bound = nullptr;
 	if (current != nullptr && current->interp == st->interp_state)
 	{
 		tstate = current;
@@ -594,6 +605,8 @@ JNIEXPORT void JNICALL Java_org_jpype_internal_NativeLauncherControl_finishSub
 		// Restore whatever the calling thread was attached to before (often
 		// nullptr, since Java threads don't otherwise hold a thread state).
 		PyThreadState_Swap(restoreTo);
+		if (restoreTo == nullptr)
+			JPPy_restoreGILStateBinding(bound);
 	}
 	catch (...)
 	{
@@ -601,7 +614,11 @@ JNIEXPORT void JNICALL Java_org_jpype_internal_NativeLauncherControl_finishSub
 		// attached the thread, detach it so it doesn't keep the GIL.
 		fail(env, "Error during subinterpreter shutdown");
 		if (tstate != current)
+		{
 			PyThreadState_Swap(restoreTo);
+			if (restoreTo == nullptr)
+				JPPy_restoreGILStateBinding(bound);
+		}
 	}
 #endif
 }

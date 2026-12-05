@@ -477,10 +477,31 @@ JPPyCallAcquire::JPPyCallAcquire(PyJPModuleState* st)
     {
         // Need to create a thread state for this subinterpreter
         // The quirk: we must hold a valid state while creating the new one
+        m_Bound = PyGILState_GetThisThreadState();
         m_NewState = PyThreadState_New(st->interp_state);
         m_PriorState = PyThreadState_Swap(m_NewState);
         m_UseGILState = false;
     }
+}
+
+void JPPy_restoreGILStateBinding(PyThreadState* bound)
+{
+    PyThreadState* now = PyGILState_GetThisThreadState();
+    if (now == bound)
+        return;
+    if (bound != nullptr)
+    {
+        // Attaching binds it again.
+        PyEval_RestoreThread(bound);
+        PyEval_SaveThread();
+        return;
+    }
+    // The thread had none, and still has one: attach and delete a
+    // temporary thread state, which leaves it with none.
+    PyThreadState* temp = PyThreadState_New(PyInterpreterState_Main());
+    PyEval_RestoreThread(temp);
+    PyThreadState_Clear(temp);
+    PyThreadState_DeleteCurrent();
 }
 
 void JPPyCallAcquire::cancel()
@@ -510,6 +531,9 @@ JPPyCallAcquire::~JPPyCallAcquire()
         PyThreadState_Clear(m_NewState);
         PyThreadState_Swap(m_PriorState);
         PyThreadState_Delete(m_NewState);
+        // Swapping back to a prior thread state binds it again by itself.
+        if (m_PriorState == nullptr)
+            JPPy_restoreGILStateBinding(m_Bound);
     }
 }
 #endif

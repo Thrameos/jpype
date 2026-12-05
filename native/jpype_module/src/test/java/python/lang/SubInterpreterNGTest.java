@@ -450,4 +450,25 @@ public class SubInterpreterNGTest extends PyTestHarness
       sub.close();
     }
   }
+
+  @Test
+  public void testMainCallsStayInMainAfterSubStart()
+  {
+    // Starting a subinterpreter attaches its thread state on this thread;
+    // main-interpreter calls made here afterwards must still run in the
+    // main interpreter, before and after the subinterpreter is used.
+    context.exec("import sys\nsys._jpype_test_where = 'main'");
+    String where = "getattr(__import__('sys'), '_jpype_test_where', 'not main')";
+    SubInterpreter sub = startOrSkip();
+    try
+    {
+      assertEquals(context.eval(where).toString(), "main");
+      assertEquals(new Script(sub).eval(where).toString(), "not main");
+      assertEquals(context.eval(where).toString(), "main");
+    } finally
+    {
+      sub.close();
+    }
+    assertEquals(context.eval(where).toString(), "main");
+  }
 }

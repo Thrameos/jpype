@@ -126,6 +126,9 @@ public class MainInterpreterCloseNGTest
       assertTrue(out.contains("sub: 4"), out);
       assertTrue(out.contains("busy: finished"), out);
       assertEquals(out.split("after: Python interpreter is closed", -1).length - 1, 2, out);
+      // threading is imported after the subinterpreter starts; finalizing
+      // must still find the starting thread's own thread state.
+      assertFalse(out.contains("Exception ignored"), out);
     } finally
     {
       Files.delete(child);
