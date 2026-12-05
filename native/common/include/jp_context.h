@@ -157,8 +157,9 @@ private:
 	jint(JNICALL * GetCreatedJVMs_Method)(JavaVM **pvm, jsize size, jsize * nVms){};
 	jint(JNICALL * GetDefaultJavaVMInitArgs_Method)(void *args){};
 	JavaVM *m_JavaVM{};
-	// Set once DestroyJavaVM has run; a later shutdown has nothing to do.
-	bool m_Destroyed = false;
+	// Set once the JVM is shut down (destroyed or not); a later shutdown has
+	// nothing to do.
+	bool m_ShutDown = false;
 
 	// Services
 	JPTypeManager *m_TypeManager{};

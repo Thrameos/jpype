@@ -811,11 +811,12 @@ void JPContext::shutdownJVM(bool destroyJVM, bool freeJVM)
 	JP_TRACE_IN("JPContext::shutdown");
 	if (m_Embedded)
 		JP_RAISE(PyExc_RuntimeError, "Attempt to shutdown embedded JVM");
-	// The atexit hook shuts down again after an explicit shutdownJVM().  The
-	// JVM is gone by then, so leave the signal handlers alone and don't
+	// The atexit hook shuts down again after an explicit shutdownJVM(), and a
+	// caller may too.  Once shut down (whether or not the JVM was destroyed)
+	// there is nothing left to do: leave the signal handlers alone and don't
 	// destroy it twice.  This comes before the JavaVM check because the
 	// first shutdown clears the JavaVM pointer.
-	if (m_Destroyed)
+	if (m_ShutDown)
 		return;
 	if (m_JavaVM == nullptr)
 		JP_RAISE(PyExc_RuntimeError, "Attempt to shutdown without a live JVM");
@@ -836,7 +837,7 @@ void JPContext::shutdownJVM(bool destroyJVM, bool freeJVM)
 		}
 		// The Java shutdown hook normally clears m_Running, but it is skipped
 		// if a user shutdown hook throws first; the JVM is gone either way.
-		m_Destroyed = true;
+		m_ShutDown = true;
 		m_Running = false;
 #ifndef WIN32
 		restorePreJVMSignals();
@@ -846,6 +847,7 @@ void JPContext::shutdownJVM(bool destroyJVM, bool freeJVM)
 	// unload the jvm library
 	m_JavaVM = nullptr;
 	m_Running = false;
+	m_ShutDown = true;
 	_JavaVM = nullptr;
 	if (freeJVM)
 	{

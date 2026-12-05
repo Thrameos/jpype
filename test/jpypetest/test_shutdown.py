@@ -66,6 +66,23 @@ class ShutdownSignalWarningTest(unittest.TestCase):
         self.assertIn(b"done", result.stdout)
         self.assertNotIn(b"signal handlers were replaced", result.stderr)
 
+    def testRepeatedShutdownWithoutDestroy(self):
+        # Without destroying the JVM, a second shutdownJVM() (and the atexit
+        # hook's) must do nothing either.
+        script = (
+            "import jpype, jpype.config\n"
+            "jpype.startJVM(convertStrings=False)\n"
+            "jpype.config.destroy_jvm = False\n"
+            "jpype.shutdownJVM()\n"
+            "jpype.shutdownJVM()\n"
+            "print('done')\n"
+        )
+        result = subprocess.run([sys.executable, "-c", script],
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                timeout=120)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(b"done", result.stdout)
+
     def testRestoreWarning(self):
         if sys.platform == "win32":
             raise unittest.SkipTest("POSIX signal handling only")
