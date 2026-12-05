@@ -474,6 +474,86 @@ public class NativeContext
     return shutdownFlag.get() > 0;
   }
 
+//<editor-fold desc="calls in progress" defaultstate="collapsed">
+  // Calls from Java into this context's interpreter.  The high bit is set
+  // once the interpreter starts closing; the rest counts the calls in
+  // progress.  A thread already inside a call may call in again (a Python
+  // callback calling Java calling Python) even while closing, so the call
+  // that is in progress can finish.
+  private static final int CLOSING = 1 << 30;
+  private final AtomicInteger calls = new AtomicInteger();
+  private final ThreadLocal<int[]> callDepth = ThreadLocal.withInitial(() -> new int[1]);
+
+  /**
+   * Records a call from Java into this interpreter; every successful
+   * {@code enterCall()} must be matched by {@link #exitCall()}.
+   *
+   * @throws IllegalStateException if the interpreter is closing or closed.
+   */
+  public void enterCall()
+  {
+    int[] depth = callDepth.get();
+    if (depth[0] == 0)
+    {
+      int v;
+      do
+      {
+        v = calls.get();
+        if ((v & CLOSING) != 0)
+          throw new IllegalStateException("Python interpreter is closed");
+      } while (!calls.compareAndSet(v, v + 1));
+    } else
+      calls.incrementAndGet();
+    depth[0]++;
+  }
+
+  /**
+   * Ends a call started by {@link #enterCall()}.
+   */
+  public void exitCall()
+  {
+    callDepth.get()[0]--;
+    if (calls.decrementAndGet() == CLOSING)
+    {
+      synchronized (calls)
+      {
+        calls.notifyAll();
+      }
+    }
+  }
+
+  /**
+   * Refuses new calls into this interpreter, then waits for the calls in
+   * progress to return, as {@link java.util.concurrent.ExecutorService#close()}
+   * does.  An interrupt does not stop the wait; it is restored afterwards.
+   *
+   * @throws IllegalStateException if the calling thread is itself inside a
+   * call into this interpreter (it would wait for itself).
+   */
+  public void quiesce()
+  {
+    if (callDepth.get()[0] != 0)
+      throw new IllegalStateException("Python interpreter cannot be closed from a call running in it");
+    calls.getAndUpdate(v -> v | CLOSING);
+    boolean interrupted = false;
+    synchronized (calls)
+    {
+      while (calls.get() != CLOSING)
+      {
+        try
+        {
+          calls.wait();
+        } catch (InterruptedException ex)
+        {
+          interrupted = true;
+        }
+      }
+    }
+    if (interrupted)
+      Thread.currentThread().interrupt();
+  }
+//</editor-fold>
+
   public void _addPost(Runnable run)
   {
     this.postHooks.add(run);

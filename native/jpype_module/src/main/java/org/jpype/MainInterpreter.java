@@ -439,16 +439,37 @@ public class MainInterpreter implements Interpreter
   /**
    * Close the bridge.
    *
-   * This is irrevokable.  Closing an interpreter that was not started by
-   * {@link #start}, or one that is already closed, does nothing; in
-   * particular a Python process hosting this JVM keeps control of its own
-   * interpreter.
+   * This is irrevokable.  Open subinterpreters are closed first.  New calls
+   * into Python are then refused with {@link IllegalStateException}, and
+   * calls already running are waited for before Python is finalized.
+   * Closing an interpreter that was not started by {@link #start}, or one
+   * that is already closed, does nothing; in particular a Python process
+   * hosting this JVM keeps control of its own interpreter.
+   *
+   * @throws IllegalStateException if called from code running in Python.
    */
   @Override
-  public synchronized void close()
+  public void close()
   {
-    if (terminated || !active)
-      return;
+    NativeContext ctx;
+    synchronized (this)
+    {
+      if (terminated || !active)
+        return;
+      ctx = this.context;
+    }
+    for (SubInterpreter sub : SubInterpreter.open())
+      sub.close();
+    ctx.quiesce();
+    synchronized (this)
+    {
+      if (!terminated)
+        closeQuiesced();
+    }
+  }
+
+  private void closeQuiesced()
+  {
 
     // Stop (and join) the reference-queue daemon thread before Py_Finalize()
     // runs inside finishMain(). Without this, that thread can still be

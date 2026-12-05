@@ -86,7 +86,15 @@ public class ProxyInstance implements InvocationHandler
     }
 
     // Resolve method parameter and return types
-    Object result = hostInvoke(md.name, instance, md.returnType, scratch, flat, posCount, kwCount);
+    Object result;
+    context.enterCall();
+    try
+    {
+      result = hostInvoke(md.name, instance, md.returnType, scratch, flat, posCount, kwCount);
+    } finally
+    {
+      context.exitCall();
+    }
 
     if (result != scratch)
       return result;

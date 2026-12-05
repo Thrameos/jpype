@@ -15,6 +15,10 @@
  */
 package org.jpype;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.jpype.internal.NativeContext;
@@ -47,6 +51,15 @@ public class SubInterpreter implements Interpreter
   private Installer installer;
   private PyBuiltIn builtin;
   private boolean terminated = false;
+
+  // Subinterpreters started and not yet closed; MainInterpreter.close()
+  // closes them first, since Python can't finalize while any remain.
+  private static final Set<SubInterpreter> OPEN = ConcurrentHashMap.newKeySet();
+
+  static List<SubInterpreter> open()
+  {
+    return new ArrayList<>(OPEN);
+  }
 
   /**
    * Python object used to signal interpreter shutdown.
@@ -161,6 +174,7 @@ public class SubInterpreter implements Interpreter
     this.context = NativeLauncherControl.startSubInterpreter(this,
             useMainObmalloc, allowFork, allowExec, allowThreads,
             allowDaemonThreads, checkMultiInterpExtensions, ownGil);
+    OPEN.add(this);
 
     // Control is back on the Java thread here. Confirm the launch didn't
     // leave the subinterpreter's GIL held on the calling thread.
@@ -173,14 +187,36 @@ public class SubInterpreter implements Interpreter
   /**
    * Closes the subinterpreter.
    *
-   * This is irrevokable.  Closing an interpreter that was never started, or
-   * one that is already closed, does nothing.
+   * This is irrevokable.  New calls into the subinterpreter are refused with
+   * {@link IllegalStateException}, and calls already running in it are
+   * waited for before it ends.  Closing an interpreter that was never
+   * started, or one that is already closed, does nothing.
+   *
+   * @throws IllegalStateException if called from code running in this
+   * subinterpreter.
    */
   @Override
-  public synchronized void close()
+  public void close()
   {
-    if (terminated || this.context == null)
-      return;
+    NativeContext ctx;
+    synchronized (this)
+    {
+      if (terminated || this.context == null)
+        return;
+      ctx = this.context;
+    }
+    ctx.quiesce();
+    synchronized (this)
+    {
+      if (terminated)
+        return;
+      closeQuiesced();
+    }
+  }
+
+  private void closeQuiesced()
+  {
+    OPEN.remove(this);
 
     // The reference queue thread and the JVM shutdown hook both call into
     // the native context, which ending the interpreter frees.

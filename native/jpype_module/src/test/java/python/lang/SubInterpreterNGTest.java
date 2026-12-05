@@ -381,4 +381,73 @@ public class SubInterpreterNGTest extends PyTestHarness
       sub.close();
     }
   }
+
+  @Test(timeOut = 30000)
+  public void testCloseWaitsForRunningCall() throws Exception
+  {
+    // close() while another thread is running Python in the subinterpreter
+    // waits for that call to return instead of ending the interpreter under
+    // it.
+    SubInterpreter sub = startOrSkip();
+    Script script = new Script(sub);
+    script.exec("import threading, time\nstarted = threading.Event()");
+    AtomicReference<Object> outcome = new AtomicReference<>();
+    Thread t = new Thread(() ->
+    {
+      try
+      {
+        script.exec("started.set()\ntime.sleep(1)\nfinished = True");
+        outcome.set("finished");
+      } catch (Throwable ex)
+      {
+        outcome.set(ex);
+      }
+    });
+    t.start();
+    assertEquals(script.eval("started.wait(10)").toString(), "True");
+    sub.close();
+    t.join(10000);
+    assertEquals(outcome.get(), "finished");
+    assertFalse(NativeLauncherControl.isGilHeld());
+  }
+
+  @Test
+  public void testCallAfterCloseRefused()
+  {
+    SubInterpreter sub = startOrSkip();
+    Script script = new Script(sub);
+    assertEquals(script.eval("1").toString(), "1");
+    sub.close();
+    assertThrows(IllegalStateException.class, () -> script.eval("1"));
+  }
+
+  public static void closeFromPython(SubInterpreter sub)
+  {
+    sub.close();
+  }
+
+  @Test
+  public void testCloseFromInsideRefused()
+  {
+    // Closing from code running in the subinterpreter would wait for
+    // itself; it is refused and the subinterpreter keeps working.
+    SubInterpreter sub = startOrSkip();
+    try
+    {
+      Script script = new Script(sub);
+      script.globals().putAny("sub", sub);
+      script.exec("import jpype\n"
+              + "try:\n"
+              + "    jpype.JClass('python.lang.SubInterpreterNGTest').closeFromPython(sub)\n"
+              + "    err = ''\n"
+              + "except Exception as e:\n"
+              + "    err = str(e)\n");
+      String err = script.eval("err").toString();
+      assertTrue(err.contains("cannot be closed from a call running in it"), err);
+      assertEquals(script.eval("1 + 1").toString(), "2");
+    } finally
+    {
+      sub.close();
+    }
+  }
 }
