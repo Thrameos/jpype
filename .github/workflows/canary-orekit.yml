@@ -1,0 +1,61 @@
+# Downstream canary: run orekit_jpype's test suite against JPype master and
+# against the JPype release it pins, and fail only on tests that pass on the
+# release but fail on master.  Findings are triaged by hand; nothing is filed
+# automatically.
+name: Canary (orekit_jpype)
+
+on:
+  schedule:
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+  push:
+    branches: [ci/canary-orekit]
+
+permissions:
+  contents: read
+
+jobs:
+  wheel:
+    runs-on: ubuntu-latest
+    # Same Debian as the test image, so the wheel's glibc matches.
+    container: python:3.12-bookworm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install a JDK
+        run: apt-get update -qq && apt-get install -y -qq openjdk-17-jdk-headless
+      - name: Build the JPype wheel
+        run: python -m pip wheel . --no-deps -w dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jpype-wheel
+          path: dist/*.whl
+
+  orekit:
+    needs: wheel
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    # orekit_jpype's own CI image: no system Java, the JVM comes from jdk4py.
+    container: ghcr.io/astral-sh/uv:python3.12-bookworm
+    env:
+      UV_LINK_MODE: copy
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: jpype
+      - uses: actions/download-artifact@v4
+        with:
+          name: jpype-wheel
+          path: dist
+      - name: Fetch orekit_jpype
+        run: git clone --depth 1 https://gitlab.orekit.org/orekit/orekit_jpype.git orekit
+      - name: Run on the pinned JPype release
+        run: jpype/.github/canary/run_orekit.sh baseline
+      - name: Run on JPype master
+        run: jpype/.github/canary/run_orekit.sh canary "$(ls $GITHUB_WORKSPACE/dist/*.whl)"
+      - name: Compare
+        run: python jpype/.github/canary/compare.py results/baseline results/canary
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: orekit-results
+          path: results
