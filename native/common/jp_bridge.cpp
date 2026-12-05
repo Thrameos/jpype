@@ -597,7 +597,11 @@ JNIEXPORT void JNICALL Java_org_jpype_internal_NativeLauncherControl_finishSub
 	}
 	catch (...)
 	{
+		// Only the detach throws, before Py_EndInterpreter: if this call
+		// attached the thread, detach it so it doesn't keep the GIL.
 		fail(env, "Error during subinterpreter shutdown");
+		if (tstate != current)
+			PyThreadState_Swap(restoreTo);
 	}
 #endif
 }
@@ -605,21 +609,27 @@ JNIEXPORT void JNICALL Java_org_jpype_internal_NativeLauncherControl_finishSub
 JNIEXPORT void JNICALL Java_org_jpype_internal_NativeLauncherControl_finishMain
 (JNIEnv *env, jclass cls, jlong ctx)
 {
+	JPContext* context = (JPContext*) ctx;
+	PyGILState_STATE gstate = PyGILState_Ensure();
 	try
 	{
-		JPContext* context = (JPContext*) ctx;
-		PyGILState_STATE gstate = PyGILState_Ensure();
 		// Mark interpreter as shutting down - prevents JPPyCallAcquire from trying to acquire GIL
 		context->modulestate->is_shutting_down = true;
 		context->detachJVM();
-		Py_Finalize();
 	} catch (JPBaseError& ex)
 	{
+		// convertException needs the GIL; release it after, so a failed
+		// close doesn't leave this thread holding it.
 		convertException(env, ex);
+		PyGILState_Release(gstate);
+		return;
 	}	catch (...)
 	{
 		fail(env, "C++ exception during finish");
+		PyGILState_Release(gstate);
+		return;
 	}
+	Py_Finalize();
 }
 
 // Reports whether the calling thread currently holds the GIL. Callable from
