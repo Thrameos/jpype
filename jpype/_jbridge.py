@@ -860,7 +860,9 @@ def initialize():
         return _delitem_return(x, k)
 
     def _putall(x, m):
-        for p,v in m.entrySet():
+        # A Java Map, or a Python mapping (a PyDict arrives as its dict).
+        pairs = m.entrySet() if hasattr(m, "entrySet") else m.items()
+        for p,v in pairs:
             x[p] = v
 
 

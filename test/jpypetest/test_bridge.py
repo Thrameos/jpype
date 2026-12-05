@@ -92,6 +92,16 @@ class JBridgeTestCase(common.JPypeTestCase):
                 self.assertEqual(m.remove("a"), 1)
                 self.assertNotIn("a", obj)
 
+    def testDictPutAll(self):
+        d = {"a": 1}
+        jd = self.PyDict @ d
+        jd.putAll(self.PyDict @ {"b": 2})
+        HashMap = JClass("java.util.HashMap")
+        h = HashMap()
+        h.put("c", 3)
+        jd.putAll(h)
+        self.assertEqual(d, {"a": 1, "b": 2, "c": 3})
+
     def testEnumerate(self):
         l = list([1,2,3])
         obj = enumerate(l)
