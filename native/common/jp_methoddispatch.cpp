@@ -28,7 +28,7 @@ JPMethodDispatch::JPMethodDispatch(JPClass* clazz,
 	m_Class = clazz;
 	m_Overloads = overloads;
 	m_Modifiers = modifiers;
-	m_CachedHash.reset(new std::atomic<long>[m_Overloads.size()]);
+	m_CachedHash.reset(new std::atomic<jlong>[m_Overloads.size()]);
 	for (size_t i = 0; i < m_Overloads.size(); ++i)
 		m_CachedHash[i].store(-1, std::memory_order_relaxed);
 }

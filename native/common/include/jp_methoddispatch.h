@@ -98,7 +98,7 @@ private:
 	// and its subclasses, which have different candidate sets.  The two
 	// are read separately, but any hash stored for an overload is a valid
 	// result for that overload, so a mixed read is still correct.
-	std::unique_ptr<std::atomic<long>[]> m_CachedHash;
+	std::unique_ptr<std::atomic<jlong>[]> m_CachedHash;
 	std::atomic<int> m_LastIndex{-1};
 } ;
 

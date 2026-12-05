@@ -165,8 +165,6 @@ public:
 	bool m_IsVarIndirect;
 	char m_Offset;
 	char m_Skip;
-	long m_Hash{-1};
-	JPMethod* m_Overload{nullptr};
 
 	/** True if no conversion tried so far depended on an argument's
 	 * contents, so the result is decided by the argument types. */
