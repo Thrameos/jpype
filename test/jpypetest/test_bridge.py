@@ -82,6 +82,16 @@ class JBridgeTestCase(common.JPypeTestCase):
         self.assertEqual(self.PyDict._canConvertToJava(obj), "implicit")
         self.assertIsInstance(self.PyDict@obj, self.PyDict)
 
+    def testMapRemoveMissingKey(self):
+        # Map.remove returns null for a missing key.
+        import collections
+        for obj in ({"a": 1}, collections.OrderedDict(a=1), collections.ChainMap({"a": 1})):
+            with self.subTest(type(obj).__name__):
+                m = self.PyMapping @ obj
+                self.assertIsNone(m.remove("zz"))
+                self.assertEqual(m.remove("a"), 1)
+                self.assertNotIn("a", obj)
+
     def testEnumerate(self):
         l = list([1,2,3])
         obj = enumerate(l)

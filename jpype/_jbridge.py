@@ -854,6 +854,9 @@ def initialize():
     def _dict_remove(x, k, *value):
         if value:
             return _dict_remove_key_value(x, k, value[0])
+        # Map.remove returns null for a missing key.
+        if k not in x:
+            return None
         return _delitem_return(x, k)
 
     def _putall(x, m):
