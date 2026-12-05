@@ -128,3 +128,21 @@ class ContextNotRunningTestCase(AttachNotRunningTestCase):
         for call in ("_jpype.context()", "_jpype.interpreter()"):
             with self.subTest(call=call):
                 self.check("jpype.startJVM()\njpype.shutdownJVM()\n", call)
+
+
+class UninitializedClassTestCase(common.unittest.TestCase):
+    """ A class made by _JClass.__new__ without __init__ must not crash. """
+
+    def testChecksAndDoc(self):
+        code = ("import jpype, _jpype\n"
+                "jpype.startJVM()\n"
+                "X = _jpype._JClass.__new__(_jpype._JClass, 'X', (_jpype._JObject,), {})\n"
+                "print(isinstance(1, X), issubclass(int, X))\n"
+                "try:\n"
+                "    X.__doc__\n"
+                "except AttributeError:\n"
+                "    print('AttributeError')\n")
+        p = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("False False", p.stdout)
+        self.assertIn("AttributeError", p.stdout)

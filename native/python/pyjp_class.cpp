@@ -39,9 +39,19 @@ extern "C"
 {
 #endif
 
+// The class's module state.  PyJPClass_init sets it; a class made by
+// _JClass.__new__ without __init__ gets it here from the module that
+// defined its metaclass (_JClass, or a Python subclass of it).
+static PyJPModuleState* PyJPClass_getState(PyJPClass* cls)
+{
+	if (cls->m_State == nullptr)
+		cls->m_State = PyJPModule_getStateFromType(Py_TYPE(cls));
+	return cls->m_State;
+}
+
 static inline int PyJPClass_checkContext(PyJPClass* cls)
 {
-	if (cls == nullptr || cls->m_State == nullptr || cls->m_State->context == nullptr)
+	if (cls == nullptr || PyJPClass_getState(cls) == nullptr || cls->m_State->context == nullptr)
 	{
 		PyErr_SetString(PyExc_RuntimeError, "JPype module context is not available to JPClass");
 		return 0;
@@ -76,7 +86,13 @@ static inline int PyJPClass_isWrapperMeta(PyTypeObject* candidate)
 
 static inline JPContext* PyJPClass_getContext(PyJPClass* cls)
 {
-	return cls->m_State->context;
+	PyJPModuleState* st = PyJPClass_getState(cls);
+	if (st == nullptr || st->context == nullptr)
+	{
+		PyErr_SetString(PyExc_RuntimeError, "JPype module context is not available to JPClass");
+		JP_RAISE_PYTHON();
+	}
+	return st->context;
 }
 
 Py_ssize_t PyJPClass_getOffset(PyTypeObject* type)
@@ -826,8 +842,8 @@ PyObject *PyJPClass_getattro(PyJPClass *self, PyObject *name)
 		return attr.keep();
 
 	// Methods
-	PyJPModuleState* st = self->m_State;
-	if (Py_TYPE(attr.get()) == st->PyJPMethod_Type)
+	PyJPModuleState* st = PyJPClass_getState(self);
+	if (st != nullptr && Py_TYPE(attr.get()) == st->PyJPMethod_Type)
 		return attr.keep();
 
 	// Don't allow properties to be rewritten
@@ -858,7 +874,8 @@ int PyJPClass_setattro(PyJPClass *self, PyObject *attr_name, PyObject *v)
 	// Private members are accessed directly, unless the name is a Java
 	// field, as Java names may start with "_" too.  A data descriptor of the
 	// metaclass, such as _hints, still comes first, as it does in Python.
-	PyTypeObject *fieldType = self->m_State != nullptr ? self->m_State->PyJPField_Type : nullptr;
+	PyJPModuleState* fieldState = PyJPClass_getState(self);
+	PyTypeObject *fieldType = fieldState != nullptr ? fieldState->PyJPField_Type : nullptr;
 	if (PyUnicode_GetLength(attr_name) && PyUnicode_ReadChar(attr_name, 0) == '_'
 			&& (f.isNull() || Py_TYPE(f.get()) != fieldType
 			|| PyJPClass_hasMetaDataDescriptor(Py_TYPE((PyObject*) self), attr_name)))
@@ -892,8 +909,8 @@ PyObject* PyJPClass_subclasscheck(PyTypeObject *type, PyTypeObject *test)
 		Py_RETURN_TRUE;
 
 	auto* cls_type = (PyJPClass*) type;
+	JPContext* context = PyJPClass_getContext(cls_type);
 	PyJPModuleState* st = cls_type->m_State;
-	JPContext* context = st->context;
 
 	// GCOVR_EXCL_START
 	// This is triggered only if the user asks for isInstance when the
@@ -1086,7 +1103,7 @@ static int PyJPClass_setHints(PyJPClass *self, PyObject *value, PyObject *closur
 
 PyObject* PyJPClass_instancecheck(PyJPClass *self, PyObject *test)
 {
-	PyJPModuleState* st = self->m_State;
+	PyJPModuleState* st = PyJPClass_getState(self);
 	// Issue #1329: Check if JVM is running before creating JPJavaFrame
 	// This prevents crashes when isinstance() is called with JException
 	// after a failed JVM initialization
