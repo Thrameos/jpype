@@ -472,6 +472,7 @@ void PyJPMonitor_initType(PyObject* module, PyJPModuleState* st);
 void PyJPProxy_initType(PyObject* module, PyJPModuleState* st);
 void PyJPObject_initType(PyObject* module, PyJPModuleState* st);
 void PyJPNumber_initType(PyObject* module, PyJPModuleState* st);
+void PyJPNumber_drainFreelist(PyJPModuleState* st);
 void PyJPClassHints_initType(PyObject* module, PyJPModuleState* st);
 void PyJPPackage_initType(PyObject* module, PyJPModuleState* st);
 void PyJPChar_initType(PyObject* module, PyJPModuleState* st);

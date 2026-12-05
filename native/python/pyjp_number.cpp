@@ -162,12 +162,24 @@ inline bool push(PyJPModuleState* st, void* p)
 // __dict__/weakref slot (tp_dictoffset/tp_weaklistoffset are both 0,
 // inherited from the family root), so there is nothing else for a normal
 // tp_dealloc to tear down first -- a bare recycle-or-free is the whole job.
+//
+// Each instance owns a reference to its (heap) type, which is released here
+// whether the block is recycled or freed.
 static void PyJPNumberInt_freelistDealloc(PyObject* self)
 {
-	PyJPModuleState* st = ((PyJPClass*) Py_TYPE(self))->m_State;
-	if (intfreelist::push(st, self))
-		return;
-	PyObject_Free(self);
+	PyTypeObject* type = Py_TYPE(self);
+	PyJPModuleState* st = ((PyJPClass*) type)->m_State;
+	if (!intfreelist::push(st, self))
+		PyObject_Free(self);
+	Py_DECREF(type);
+}
+
+// Frees the blocks left on the pool; called when the module is freed.
+void PyJPNumber_drainFreelist(PyJPModuleState* st)
+{
+	void* block;
+	while ((block = intfreelist::pop(st)) != nullptr)
+		PyObject_Free(block);
 }
 
 // Digit layout is duplicated per CPython version boundary (confirmed
@@ -205,10 +217,9 @@ PyObject* PyJPNumber_longFromLongLong(PyTypeObject* type, long long value)
 		if (self != nullptr)
 		{
 			// Reused block: still carries its previous occupant's
-			// refcount/type from before it was pushed back, so both must
-			// be reset before this is handed out as a live object again.
-			Py_SET_REFCNT((PyObject*) self, 1);
-			Py_SET_TYPE((PyObject*) self, type);
+			// refcount/type. PyObject_Init resets both and takes the
+			// reference to the type that the instance owns.
+			PyObject_Init((PyObject*) self, type);
 		} else
 		{
 			// Fresh block, but always sized for the pool's one fixed

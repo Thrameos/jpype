@@ -90,6 +90,19 @@ class PyJPRefsTestCase(common.JPypeTestCase):
             with self.subTest(name):
                 self.assertEqual(unseen(getattr(_jpype, name)), expected)
 
+    def testRecycledIntegersReleaseTheirType(self):
+        # JByte/JShort/JInt/JLong recycle their blocks through a pool of
+        # 4096; each instance must own one reference to its type, recycled
+        # or not, and give it back when freed.
+        from jpype.types import JByte, JShort, JInt, JLong
+        for tp in (JByte, JShort, JInt, JLong):
+            with self.subTest(tp.__name__):
+                before = sys.getrefcount(tp)
+                values = [tp(i % 100) for i in range(10000)]
+                self.assertEqual(sys.getrefcount(tp) - before, 10000)
+                del values
+                self.assertEqual(sys.getrefcount(tp), before)
+
     def testJBooleanBoolRaises(self):
         with self.assertRaisesRegex(ValueError, "no truth value"):
             JBoolean(_BadBool())

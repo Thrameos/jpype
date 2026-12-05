@@ -1332,6 +1332,7 @@ static void PyJPModule_free(void *module)
 	{
 		// Clean up the execution loop layers
 		PyJPModule_clear(mod_obj);
+		PyJPNumber_drainFreelist(st);
 
 		// We can destroy the context here
 		if (st->context != nullptr)
