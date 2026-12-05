@@ -574,7 +574,7 @@ class Launcher
       if (!isWindows)
       {
         // We need the Python library loaded with global scope which is not possible from Java directly.
-        String jpypeBootstrapLibrary = jpypeLibrary.replace("jpype.", "jpyne.");
+        String jpypeBootstrapLibrary = bootstrapLibrary(jpypeLibrary);
         LOGGER.log(Level.FINE, "Loading Linux bootstrap: {0}", jpypeBootstrapLibrary);
         System.load(jpypeBootstrapLibrary);
         BootstrapLoader.loadLibrary(pythonLibrary);
@@ -589,6 +589,20 @@ class Launcher
       LOGGER.log(Level.SEVERE, "Linkage Error: Check if architecture matches {0}", System.getProperty(JPYPE_ARCH));
       throw e;
     }
+  }
+
+  /**
+   * The bootstrap library built next to the JPype library: the same file
+   * name with the {@code _jpype} prefix replaced by {@code _jpyne}, in the
+   * same directory. Only the file name is changed; directory names are kept.
+   */
+  static String bootstrapLibrary(String jpypeLibrary)
+  {
+    Path path = Paths.get(jpypeLibrary);
+    String name = path.getFileName().toString();
+    if (!name.startsWith("_jpype"))
+      throw new IllegalStateException("Unexpected JPype library name: " + jpypeLibrary);
+    return path.resolveSibling("_jpyne" + name.substring("_jpype".length())).toString();
   }
 
   private Object[] objs(Object... obj)

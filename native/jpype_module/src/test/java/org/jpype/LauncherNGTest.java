@@ -336,4 +336,12 @@ public class LauncherNGTest
     assertNull(launcher.getJpypeLibrary());
     assertNull(launcher.getJpypeVersion());
   }
+  @Test
+  public void testBootstrapLibraryChangesOnlyTheFileName()
+  {
+    // A directory whose name contains "jpype." must be kept as it is.
+    String dir = File.separator + "venvs" + File.separator + "jpype.env" + File.separator;
+    assertEquals(Launcher.bootstrapLibrary(dir + "_jpype.cpython-312-x86_64-linux-gnu.so"),
+            dir + "_jpyne.cpython-312-x86_64-linux-gnu.so");
+  }
 }
