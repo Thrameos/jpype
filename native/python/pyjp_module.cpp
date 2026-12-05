@@ -1595,8 +1595,11 @@ static PyObject *PyJPModule_convertBuffer(JPContext* context, JPPyBuffer& buffer
 	// constructor (which also lands in `setArrayRange` -- numpy arrays
 	// satisfy `PySequence_Check` too) -- one bulk JNI handoff instead of
 	// the N-D `newMultiArray`/`convertMultiArrayObject` path's per-element
-	// `pack(converter(src))` loop, which has no such shortcut.
-	if (view.ndim == 1)
+	// `pack(converter(src))` loop, which has no such shortcut.  char has no
+	// buffer branch in `setArrayRange` (the constructor converts element by
+	// element and refuses floats), so it stays on the N-D path, which
+	// converts any numeric buffer as JArray.of() always has.
+	if (view.ndim == 1 && pcls != context->_char)
 	{
 		Py_ssize_t length = view.shape != nullptr ? view.shape[0] : view.len / view.itemsize;
 		jarray arr = pcls->newArrayOf(frame, (jsize) length);
