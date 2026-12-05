@@ -55,6 +55,11 @@ static int PyJPMonitor_init(PyJPMonitor *self, PyObject *args)
 	}
 
 	JPContext* context = PyJPObject_getContext(value);
+	if (context == nullptr)
+	{
+		PyErr_SetString(PyExc_RuntimeError, "JPype module state is not available");
+		return -1;
+	}
 	self->m_State = context->modulestate;
 	JPJavaFrame frame = JPJavaFrame::outer(context);
 

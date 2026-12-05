@@ -226,7 +226,10 @@ static PyObject *PyJPPackage_getattro(PyObject *self, PyObject *attr)
 
 	JPContext* context = st->context;
 	if (context == nullptr)
+	{
+		PyErr_SetString(PyExc_RuntimeError, "JPype module state is not available");
 		return nullptr;
+	}
 
 	// The package name, which is missing if __name__ was deleted or replaced.
 	PyObject *nameObj = PyModule_GetNameObject(self);

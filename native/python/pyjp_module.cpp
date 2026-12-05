@@ -463,7 +463,16 @@ extern JNIEnv *Android_JNI_GetEnv();
 
 JPContext* PyJPModule_getContext(PyObject* self)
 {
-	return reinterpret_cast<PyJPModuleState*>(PyModule_GetState(self))->context;
+	// Null only once the module is being torn down; callers return nullptr,
+	// so the error is set here.
+	auto* st = reinterpret_cast<PyJPModuleState*>(PyModule_GetState(self));
+	if (st == nullptr || st->context == nullptr)
+	{
+		if (!PyErr_Occurred())
+			PyErr_SetString(PyExc_RuntimeError, "JPype module state is not available");
+		return nullptr;
+	}
+	return st->context;
 }
 
 static PyObject* PyJPModule_startup(PyObject* self, PyObject* pyargs)
@@ -878,6 +887,8 @@ static PyObject *PyJPModule_arrayFromBuffer(PyObject *module, PyObject *args, Py
 	}
 
 	JPContext* context = PyJPModule_getContext(module);
+	if (context == nullptr)
+		return nullptr;
 	PyJPModuleState* st = context->modulestate;
 
 	// NUMPy does a series of probes looking for the best supported format,
