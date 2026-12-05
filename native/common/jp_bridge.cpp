@@ -373,11 +373,22 @@ success_config:
 		// Module paths are already in sys.path via config.module_search_paths
 		// (step 5 above, before Py_InitializeFromConfig), which
 		// Py_InitializeFromConfig applies to sys.path during initialization.
-		const char* expectedLibCstr = expectedJpypeLibrary == nullptr
-			? nullptr : env->GetStringUTFChars(expectedJpypeLibrary, nullptr);
-		JPContext* context = launch(env, interpreter, expectedLibCstr);
-		if (expectedLibCstr != nullptr)
-			env->ReleaseStringUTFChars(expectedJpypeLibrary, expectedLibCstr);
+		// Copied out so the JNI string is released even if launch() throws.
+		std::string expectedLib;
+		if (expectedJpypeLibrary != nullptr)
+		{
+			const char* cstr = env->GetStringUTFChars(expectedJpypeLibrary, nullptr);
+			if (cstr == nullptr)
+			{
+				// OutOfMemoryError is pending in Java.
+				PyEval_SaveThread();
+				return nullptr;
+			}
+			expectedLib = cstr;
+			env->ReleaseStringUTFChars(expectedJpypeLibrary, cstr);
+		}
+		JPContext* context = launch(env, interpreter,
+				expectedJpypeLibrary == nullptr ? nullptr : expectedLib.c_str());
 		if (context == nullptr)
 		{
 			// launch() already raised a Java exception (fail()/convertException)
