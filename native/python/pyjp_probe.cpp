@@ -29,6 +29,18 @@
 extern "C" {
 #endif
 
+// True if type is a subclass of abc; an ABC can be absent (nullptr).
+// A __subclasscheck__ that raises propagates its exception.
+static bool isSubclassOf(PyTypeObject *type, PyObject *abc)
+{
+	if (abc == nullptr)
+		return false;
+	int ret = PyObject_IsSubclass((PyObject*) type, abc);
+	if (ret < 0)
+		JP_RAISE_PYTHON();
+	return ret != 0;
+}
+
 static void interrogate(PyJPModuleState* st, JPPyObject& interfaces, PyTypeObject *type)
 {
 	// Buffer appears in 3.12 so will probe dunder instead
@@ -41,28 +53,17 @@ static void interrogate(PyJPModuleState* st, JPPyObject& interfaces, PyTypeObjec
 	bool as_index = (PyObject_HasAttrString((PyObject*) type, "__index__") != 0);
 
 	// High-speed subclass validations utilizing our pre-cached ABC objects
-	bool is_collection = (st->abc_collection != nullptr
-			&& PyObject_IsSubclass((PyObject*) type, st->abc_collection) != 0);
-	bool is_container = (st->abc_container != nullptr
-			&& PyObject_IsSubclass((PyObject*) type, st->abc_container) != 0);
-	bool is_sequence = (st->abc_sequence != nullptr
-			&& PyObject_IsSubclass((PyObject*) type, st->abc_sequence) != 0);
-	bool is_mapping = (st->abc_mapping != nullptr
-			&& PyObject_IsSubclass((PyObject*) type, st->abc_mapping) != 0);
-	bool is_set = (st->abc_set != nullptr
-			&& PyObject_IsSubclass((PyObject*) type, st->abc_set) != 0);
-	bool is_mutable_set = (st->abc_mutable_set != nullptr
-			&& PyObject_IsSubclass((PyObject*) type, st->abc_mutable_set) != 0);
-	bool is_generator = (st->abc_generator != nullptr
-			&& PyObject_IsSubclass((PyObject*) type, st->abc_generator) != 0);
-	bool is_iterable = (st->abc_iterable != nullptr
-			&& PyObject_IsSubclass((PyObject*) type, st->abc_iterable) != 0);
-	bool is_iterator = (st->abc_iterator != nullptr
-			&& PyObject_IsSubclass((PyObject*) type, st->abc_iterator) != 0);
-	bool is_awaitable = (st->abc_awaitable != nullptr
-			&& PyObject_IsSubclass((PyObject*) type, st->abc_awaitable) != 0);
-	bool is_coroutine = (st->abc_coroutine != nullptr
-			&& PyObject_IsSubclass((PyObject*) type, st->abc_coroutine) != 0);
+	bool is_collection = isSubclassOf(type, st->abc_collection);
+	bool is_container = isSubclassOf(type, st->abc_container);
+	bool is_sequence = isSubclassOf(type, st->abc_sequence);
+	bool is_mapping = isSubclassOf(type, st->abc_mapping);
+	bool is_set = isSubclassOf(type, st->abc_set);
+	bool is_mutable_set = isSubclassOf(type, st->abc_mutable_set);
+	bool is_generator = isSubclassOf(type, st->abc_generator);
+	bool is_iterable = isSubclassOf(type, st->abc_iterable);
+	bool is_iterator = isSubclassOf(type, st->abc_iterator);
+	bool is_awaitable = isSubclassOf(type, st->abc_awaitable);
+	bool is_coroutine = isSubclassOf(type, st->abc_coroutine);
 
 	bool nb_or = (type->tp_as_number != nullptr) && (type->tp_as_number->nb_or != nullptr);
 

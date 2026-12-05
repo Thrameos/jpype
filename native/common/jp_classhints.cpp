@@ -2125,9 +2125,12 @@ public:
 		// JPConversionProxy::matches just above for the same
 		// not-safely-cacheable reasoning applied to per-instance proxies.
 		match.cacheable = false;
+		// Before ready() the probe has nothing to match against.
+		if (match.st->abc_sequence == nullptr)
+			return match.type = JPMatch::_none;
 		JPPyObject probe_result = JPPyObject::accept(PyJP_probe(match.st, Py_TYPE(match.object)));
 		if (!probe_result.isValid())
-			return match.type = JPMatch::_none;
+			JP_RAISE_PYTHON();
 
 		JPPyObject intf = JPPyObject::use(PyTuple_GetItem(probe_result.get(), 0));
 		PyObject* target = (PyObject*) cls->getHost();
@@ -2174,6 +2177,8 @@ public:
 		jvalue v;
 		v.l = 0;
 		JPPyObject probe_result = JPPyObject::accept(PyJP_probe(match.st, Py_TYPE(match.object)));
+		if (!probe_result.isValid())
+			JP_RAISE_PYTHON();
 		JPPyObject jcls = JPPyObject::use(PyTuple_GetItem(probe_result.get(), 0));
 		JPPyObject meth = JPPyObject::use(PyTuple_GetItem(probe_result.get(), 1));
 		JPPyObject proxy_args = JPPyObject::accept(PyTuple_Pack(4, match.object, meth.get(), jcls.get(), Py_True));

@@ -49,6 +49,30 @@ class PyJPRefsTestCase(common.JPypeTestCase):
             _jpype.probe(obj)
         self.assertEqual(sys.getrefcount(cached), before)
 
+    def testProbeSubclassCheckRaises(self):
+        # An ABC subclass whose __subclasscheck__ raises makes
+        # issubclass(Target, Sequence) raise; the probe must pass the
+        # error on instead of treating it as a match.
+        import collections.abc
+
+        class Target:
+            pass
+
+        class BadMeta(type(collections.abc.Sequence)):
+            def __subclasscheck__(cls, sub):
+                if sub is Target:
+                    raise RuntimeError("subclass check failed")
+                return super().__subclasscheck__(sub)
+
+        class Bad(collections.abc.Sequence, metaclass=BadMeta):
+            pass
+
+        with self.assertRaisesRegex(RuntimeError, "subclass check failed"):
+            _jpype.probe(Target())
+        PyObject = jpype.JClass("python.lang.PyObject")
+        with self.assertRaisesRegex(RuntimeError, "subclass check failed"):
+            PyObject @ Target()
+
     def testJBooleanBoolRaises(self):
         with self.assertRaisesRegex(ValueError, "no truth value"):
             JBoolean(_BadBool())
