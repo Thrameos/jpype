@@ -15,7 +15,10 @@
 #   See NOTICE file for details.
 #
 # *****************************************************************************
+import gc
 import io
+import subprocess
+import sys
 import jpype
 import common
 
@@ -112,3 +115,17 @@ class StreamRedirectTestCase(common.JPypeTestCase):
         finally:
             sys.stdout = original
         self.assertEqual(str(sw.toString()), "captured")
+
+    def testDroppedWrapperLeavesStreamOpen(self):
+        # Dropping the Python wrapper flushes the Java stream but does not
+        # close it: the stream (System.out, say) is not the wrapper's.
+        baos = self.ByteArrayOutputStream()
+        ps = self.PrintStream(baos, True)
+        py_out = ps.toPython()
+        py_out.write("first")
+        del py_out
+        gc.collect()
+        ps.print_("second")
+        self.assertFalse(ps.checkError())
+        self.assertEqual(str(baos.toString()), "firstsecond")
+

@@ -156,6 +156,16 @@ class _JavaTextIO(io.TextIOBase):
         self._stream.close()
         super().close()
 
+    def __del__(self):
+        # io.IOBase closes on garbage collection, but the Java stream is not
+        # this wrapper's to close (it may be System.out): only flush it.
+        # close() still closes it when called.
+        try:
+            if not self.closed:
+                self.flush()
+        except Exception:
+            pass
+
 
 @_jcustomizer.JImplementationFor("java.io.Writer")
 class _JWriter(object):
