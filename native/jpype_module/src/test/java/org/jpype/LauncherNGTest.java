@@ -233,6 +233,64 @@ public class LauncherNGTest
     assertEquals(probed.getProperty("encoding"), "utf-8");
   }
 
+  /**
+   * Runs the private resolveLibraries() with the given system properties,
+   * restoring them afterwards.
+   */
+  private static void resolveWith(Launcher launcher, String... props)
+  {
+    java.util.Map<String, String> saved = new java.util.HashMap<>();
+    for (int i = 0; i < props.length; i += 2)
+    {
+      saved.put(props[i], System.getProperty(props[i]));
+      System.setProperty(props[i], props[i + 1]);
+    }
+    try
+    {
+      invokePrivate(launcher, "resolveLibraries", new Class<?>[0]);
+    } finally
+    {
+      for (java.util.Map.Entry<String, String> e : saved.entrySet())
+      {
+        if (e.getValue() == null)
+          System.clearProperty(e.getKey());
+        else
+          System.setProperty(e.getKey(), e.getValue());
+      }
+    }
+  }
+
+  @Test(timeOut = 30000)
+  public void testInstallWhenProbeFindsNoJPype() throws Exception
+  {
+    if (File.pathSeparatorChar == ';')
+      throw new org.testng.SkipException("needs a POSIX shell");
+    // The probe reports a missing _jpype as NOT_FOUND and succeeds; with
+    // jpype.install=true that must start the pip install, then probe again.
+    Path dir = newTempDir();
+    Path installed = dir.resolve("installed");
+    Path fake = dir.resolve("fake-python");
+    makeExecutable(fake, "#!/bin/sh\n"
+            + "if [ \"$1\" = -m ]; then touch '" + installed + "'; exit 0; fi\n"
+            + "if [ -e '" + installed + "' ]; then echo jpype.version=9.9.9; else echo jpype.version=NOT_FOUND; fi\n");
+    resolveWith(new Launcher(), "python.executable", fake.toString(),
+            "user.home", dir.toString(), "jpype.install", "true", "jpype.nocache", "true");
+    assertTrue(Files.exists(installed), "pip install was not run");
+  }
+
+  @Test(timeOut = 30000)
+  public void testNoCacheWritesNoCache() throws Exception
+  {
+    if (File.pathSeparatorChar == ';')
+      throw new org.testng.SkipException("needs a POSIX shell");
+    Path dir = newTempDir();
+    Path fake = dir.resolve("fake-python");
+    makeExecutable(fake, "#!/bin/sh\necho jpype.version=NOT_FOUND\n");
+    resolveWith(new Launcher(), "python.executable", fake.toString(),
+            "user.home", dir.toString(), "jpype.nocache", "true");
+    assertFalse(Files.exists(dir.resolve(".jpype")), "jpype.nocache=true wrote a cache");
+  }
+
   //-- findLocalWheel -----------------------------------------------------
   @Test
   public void testFindLocalWheelMissingDirectoryReturnsNull() throws IOException
@@ -361,6 +419,7 @@ public class LauncherNGTest
     assertNull(launcher.getJpypeLibrary());
     assertNull(launcher.getJpypeVersion());
   }
+
   @Test
   public void testBootstrapLibraryChangesOnlyTheFileName()
   {

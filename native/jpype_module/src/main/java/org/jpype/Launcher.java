@@ -460,22 +460,18 @@ class Launcher
       LOGGER.log(Level.FINE, "Cache hit: {0}", pythonExecutable);
     } else
     {
-      try
+      executeProbe(probedProps);
+      // The probe reports a missing _jpype as NOT_FOUND; it fails only when
+      // Python itself does, which installing JPype would not fix.
+      if (attemptInstall && "NOT_FOUND".equals(probedProps.getProperty(JPYPE_VER)))
       {
-        executeProbe(probedProps);
-      } catch (RuntimeException e)
-      {
-        if (attemptInstall)
-        {
-          LOGGER.info("JPype not found. Attempting binary installation via pip...");
-          runPipInstall();
-          executeProbe(probedProps); // Re-probe after install
-        } else
-        {
-          throw e;
-        }
+        LOGGER.info("JPype not found. Attempting binary installation via pip...");
+        runPipInstall();
+        probedProps.clear();
+        executeProbe(probedProps); // Re-probe after install
       }
-      saveCache(key, pythonExecutable, probedProps);
+      if (!noCache)
+        saveCache(key, pythonExecutable, probedProps);
     }
     applyDefaults(probedProps);
     // Sync the instance variables with the now-probed System Properties
