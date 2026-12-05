@@ -130,10 +130,15 @@ public class JPypeScriptEngine extends AbstractScriptEngine implements Invocable
     try
     {
       Object result;
-      try
+      PyObject code = compileExpression(script);
+      if (code != null)
       {
-        result = toNative(scope.eval(script));
-      } catch (PySyntaxError notAnExpression)
+        PyDict run = scope.dict();
+        run.putAny("code", code);
+        run.putAny("g", globals);
+        run.putAny("l", scope.locals());
+        result = toNative(scope.eval("eval(code, g, l)", run, null));
+      } else
       {
         scope.exec(script);
         result = null;
@@ -143,6 +148,28 @@ public class JPypeScriptEngine extends AbstractScriptEngine implements Invocable
     } catch (PyBaseException ex)
     {
       throw new ScriptException(ex);
+    }
+  }
+
+  /**
+   * Compiles {@code script} as an expression, without running it.  Only a
+   * syntax error found here sends the script to {@code exec}: one raised
+   * while the script runs must not run it a second time.  The compile runs
+   * in a namespace of its own, so the script's bindings can't replace it.
+   *
+   * @return the code object, or {@code null} if the script is not an
+   * expression.
+   */
+  private PyObject compileExpression(String script)
+  {
+    PyDict ns = scope.dict();
+    ns.putAny("source", scope.str(script));
+    try
+    {
+      return scope.eval("compile(source, '<script>', 'eval')", ns, null);
+    } catch (PySyntaxError notAnExpression)
+    {
+      return null;
     }
   }
 

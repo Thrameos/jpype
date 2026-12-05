@@ -27,6 +27,7 @@ import python.lang.PyTestHarness;
 
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertNotNull;
+import static org.testng.Assert.assertThrows;
 import static org.testng.Assert.assertTrue;
 import static org.testng.Assert.fail;
 
@@ -65,6 +66,18 @@ public class JPypeScriptEngineNGTest extends PyTestHarness
     Object result = engine().eval("1 + 1");
     assertNotNull(result);
     assertEquals(result.toString(), "2");
+  }
+
+  @Test
+  public void testRuntimeSyntaxErrorRunsOnce() throws ScriptException
+  {
+    // A SyntaxError raised while the expression runs is the script's
+    // error; the script must not be run again as statements.
+    ScriptEngine engine = engine();
+    engine.eval("ran_once = []");
+    assertThrows(ScriptException.class,
+            () -> engine.eval("ran_once.append(1) or compile('(', 's', 'eval')"));
+    assertEquals(engine.eval("len(ran_once)").toString(), "1");
   }
 
   @Test
