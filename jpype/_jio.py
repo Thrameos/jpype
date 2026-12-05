@@ -167,6 +167,21 @@ class _JavaTextIO(io.TextIOBase):
             pass
 
 
+def _restoreStdStreams():
+    """ Called before the JVM shuts down: a sys stream that writes to or
+    reads from Java is flushed and replaced by Python's original stream,
+    so output written later (and the flush at exit) still has somewhere
+    to go. """
+    import sys
+    for name in ("stdout", "stderr", "stdin"):
+        stream = getattr(sys, name, None)
+        if isinstance(stream, _JavaTextIO):
+            try:
+                stream.flush()
+            finally:
+                setattr(sys, name, getattr(sys, "__%s__" % name))
+
+
 @_jcustomizer.JImplementationFor("java.io.Writer")
 class _JWriter(object):
     def toPython(self, encoding=None, errors="strict"):

@@ -590,6 +590,8 @@ def shutdownJVM():
         raise RuntimeError("Shutdown must be called from main thread")
     if _jpype.isStarted():
         _jpype.JPypeContext.freeResources = jpype.config.free_resources
+        from . import _jio
+        _jio._restoreStdStreams()
     _jpype.shutdown(jpype.config.destroy_jvm, False)
 
 
@@ -601,6 +603,9 @@ def _JTerminate():
         import jpype.config
         # We are exiting anyway so no need to free resources
         if jpype.config.onexit:
+            if _jpype.isStarted():
+                from . import _jio
+                _jio._restoreStdStreams()
             _jpype.shutdown(jpype.config.destroy_jvm, False)
     except RuntimeError:
         pass  # we are exiting anyway, nothing to do about a shutdown failure here

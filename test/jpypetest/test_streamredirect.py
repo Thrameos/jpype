@@ -129,3 +129,20 @@ class StreamRedirectTestCase(common.JPypeTestCase):
         self.assertFalse(ps.checkError())
         self.assertEqual(str(baos.toString()), "firstsecond")
 
+
+class StreamRedirectShutdownTestCase(common.unittest.TestCase):
+
+    def testStdoutToJavaAtExit(self):
+        # sys.stdout writing to System.out must still work when the
+        # interpreter exits after the JVM has shut down: JPype puts
+        # Python's own stream back first.
+        code = ("import jpype\n"
+                "jpype.startJVM()\n"
+                "print('before')\n"
+                "import sys\n"
+                "sys.stdout = jpype.JClass('java.lang.System').out.toPython()\n"
+                "print('through java')\n")
+        p = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("before", p.stdout)
+        self.assertIn("through java", p.stdout)
