@@ -21,6 +21,7 @@ METHODS = {
     ".mostCommonRaw": lambda x, n: x.most_common(int(n)),
     ".elementsRaw": lambda x: iter(x.elements()),
     ".subtract": _subtract,
-    ".total": lambda x: x.total(),
+    # Counter.total() is Python 3.10+; this is its definition.
+    ".total": lambda x: sum(x.values()),
     ".getCount": lambda x, key: int(x[key]),
 }

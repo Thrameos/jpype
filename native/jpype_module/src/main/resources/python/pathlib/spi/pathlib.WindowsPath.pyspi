@@ -8,6 +8,15 @@ def _compare_to(x, other):
     return (x > other) - (x < other)
 
 
+def _is_relative_to(x, other):
+    # PurePath.is_relative_to() is Python 3.9+; this is its definition.
+    try:
+        x.relative_to(other)
+        return True
+    except ValueError:
+        return False
+
+
 def _join(x, *segments):
     return x.joinpath(*[str(s) for s in segments])
 
@@ -28,7 +37,7 @@ METHODS = {
     ".withName": lambda x, name: x.with_name(str(name)),
     ".withSuffix": lambda x, suffix: x.with_suffix(str(suffix)),
     ".matches": lambda x, pattern: x.match(str(pattern)),
-    ".isRelativeTo": lambda x, other: x.is_relative_to(other),
+    ".isRelativeTo": _is_relative_to,
     ".relativeTo": lambda x, other: x.relative_to(other),
     ".exists": lambda x: x.exists(),
     ".isFile": lambda x: x.is_file(),
