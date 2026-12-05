@@ -476,6 +476,7 @@ void PyJPNumber_drainFreelist(PyJPModuleState* st);
 void PyJPClassHints_initType(PyObject* module, PyJPModuleState* st);
 void PyJPPackage_initType(PyObject* module, PyJPModuleState* st);
 void PyJPChar_initType(PyObject* module, PyJPModuleState* st);
+PyJPModuleState* PyJPModule_getStateFromType(PyTypeObject* type);
 
 
 #define _ASSERT_JVM_RUNNING(context) assertJVMRunning((JPContext*)context, JP_STACKINFO())

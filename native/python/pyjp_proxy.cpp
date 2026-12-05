@@ -60,17 +60,13 @@ static PyObject *PyJPProxy_new(PyTypeObject *type, PyObject *args, PyObject *kwa
 		interfaces.push_back(cls);
 	}
 
-	// Safely extract the module state using the fixed mro[-2] pattern
-    PyJPModuleState* st = nullptr;
-    Py_ssize_t mro_size = PyTuple_GET_SIZE(type->tp_mro);
-    PyTypeObject* target_type = (PyTypeObject*)PyTuple_GET_ITEM(type->tp_mro, mro_size - 2);
-    if (target_type->tp_flags & Py_TPFLAGS_HEAPTYPE) 
-       st = reinterpret_cast<PyJPModuleState*>(PyType_GetModuleState(target_type));
-    if (st == nullptr)
-    {
-        PyErr_SetString(PyExc_RuntimeError, "JPype module state is not available from proxy MRO anchor");
-        return nullptr;
-    }
+	// _JProxy, wherever it is in the MRO of a user's subclass.
+	PyJPModuleState* st = PyJPModule_getStateFromType(type);
+	if (st == nullptr)
+	{
+		PyErr_SetString(PyExc_RuntimeError, "JPype module state is not available from proxy type");
+		return nullptr;
+	}
     JPJavaFrame frame = JPJavaFrame::outer(st->context);
 
 	// Allocate only after every argument and the module state have been

@@ -851,6 +851,18 @@ class ProxyTestCase(common.JPypeTestCase):
         with self.assertRaises(TypeError):
             self._triggers().testCallbackWithParameters(Marker())
 
+    def testSubclassWithMixin(self):
+        # JProxy need not be the last base before object.
+        class Mixin:
+            pass
+
+        class MyProxy(JProxy, Mixin):
+            pass
+        called = []
+        p = MyProxy("java.lang.Runnable", dict={"run": lambda: called.append(1)})
+        JObject(p, JClass("java.lang.Runnable")).run()
+        self.assertEqual(called, [1])
+
 
 @subrun.TestCase(individual=True)
 class TestProxyDefinitionWithoutJVM(common.JPypeTestCase):

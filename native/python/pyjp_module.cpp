@@ -1418,6 +1418,26 @@ static struct PyModuleDef moduledef = {
 	PyJPModule_free
 };
 
+// The state of the _jpype module that defined `type` or the nearest of its
+// bases that this module defined, wherever it is in the MRO (user classes
+// may mix other bases in).  Null without an exception if there is none.
+PyJPModuleState* PyJPModule_getStateFromType(PyTypeObject* type)
+{
+	PyObject *mro = type->tp_mro;
+	if (mro == nullptr)
+		return nullptr;
+	for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(mro); ++i)
+	{
+		auto *t = (PyTypeObject*) PyTuple_GET_ITEM(mro, i);
+		if (!PyType_HasFeature(t, Py_TPFLAGS_HEAPTYPE))
+			continue;
+		PyObject *module = ((PyHeapTypeObject*) t)->ht_module;
+		if (module != nullptr && PyModule_GetDef(module) == &moduledef)
+			return PyJPModule_getState(module);
+	}
+	return nullptr;
+}
+
 PyMODINIT_FUNC PyInit__jpype()
 {
 	return PyModuleDef_Init(&moduledef);

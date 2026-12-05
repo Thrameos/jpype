@@ -83,6 +83,11 @@ class JPackageTestCase(common.JPypeTestCase):
         with self.assertRaises(TypeError):
             self.jl.__setattr__(object(), 1)
 
+    def testSubclass(self):
+        class MyPackage(JPackage):
+            pass
+        self.assertEqual(MyPackage("java.lang").String, JClass("java.lang.String"))
+
     def testInvalid(self):
         JL = JPackage("java.lng")
         with self.assertRaisesRegex(AttributeError, "Java package 'java.lng' is not valid"):
