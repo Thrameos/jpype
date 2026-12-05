@@ -711,6 +711,9 @@ bool tryFastBufferPush(JPJavaFrame &frame, JPPrimitiveType *pcls, jarray dest,
 	JPBufferSource src;
 	if (vstep <= 0 || !classifyBufferSource(format, (int) view.itemsize, src))
 		return false;
+	// Java's casts would saturate a float that doesn't fit; check it first.
+	char code[2] = {(char) tolower(pcls->getTypeCode()), 0};
+	checkNarrowing(view, code);
 
 	jobject directBuf = frame.NewDirectByteBuffer(view.buf,
 			(jlong) ((length - 1) * vstep + view.itemsize));
@@ -758,6 +761,8 @@ bool tryFastMultiArrayBuffer(JPJavaFrame &frame, JPPrimitiveType *pcls,
 	JPRawTransferMode mode = classifyRawTransfer(converter, pcls, format, (int) view.itemsize, code);
 	if (mode == RAW_NONE)
 		return false;
+	// A half-float source reaches Java's casts; check it first.
+	checkNarrowing(view, code);
 
 	Py_ssize_t total = 1;
 	for (int i = 0; i < view.ndim; ++i)

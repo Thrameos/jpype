@@ -646,14 +646,17 @@ class JIntTestCase(common.JPypeTestCase):
 
     @common.requireNumpy
     def testArraySetRangeBufferFallbackFloat16InfNan(self):
-        # jp_convert.cpp's Half<Convert<float>::toI>::convert -- the "to
-        # infinity and beyond" branch (exp==31): +inf/-inf/nan all cast to
-        # jint the same way float infinity/nan already do (INT_MIN).
+        # Half floats +inf, -inf and NaN (exponent 31) are refused, as for
+        # any float, and the array is left unchanged.
         bits = np.array([0x7C00, 0xFC00, 0x7E00], dtype=np.uint16)
         a = bits.view(np.float16)
         ja = JArray(JInt)(3)
-        ja[0:3] = a[::-1]
-        self.assertEqual(list(ja), [-2147483648, -2147483648, -2147483648])
+        for i, error in ((0, OverflowError), (1, OverflowError), (2, ValueError)):
+            with self.assertRaises(error):
+                ja[0:1] = a[i:i + 1]
+        with self.assertRaises(ValueError):
+            ja[0:3] = a[::-1]
+        self.assertEqual(list(ja), [0, 0, 0])
 
     @unittest.skipUnless(sys.version_info >= (3, 12),
             "PEP 688 __buffer__ needed to force a buffer export that "

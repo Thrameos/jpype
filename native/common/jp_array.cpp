@@ -544,6 +544,7 @@ void JPArray::pushFrom(PyObject* src)
 	// defensively in case that contract ever changes.
 	if (converter == nullptr)  // GCOVR_EXCL_LINE
 		JP_RAISE(PyExc_TypeError, "No type converter found");  // GCOVR_EXCL_LINE
+	checkNarrowing(view, code);
 
 	// Fast path: source needs no per-element conversion at all (matching
 	// dtype, native byte order) -- a single Set<Type>ArrayRegion call

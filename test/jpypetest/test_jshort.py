@@ -614,12 +614,16 @@ class JShortTestCase(common.JPypeTestCase):
 
     @common.requireNumpy
     def testArraySetRangeBufferFallbackFloat16InfNan(self):
-        # jp_convert.cpp's Half<Convert<float>::toS>::convert -- the "to
-        # infinity and beyond" branch (exp==31).
+        # Half floats +inf, -inf and NaN (exponent 31) are refused, as for
+        # any float, and the array is left unchanged.
         bits = np.array([0x7C00, 0xFC00, 0x7E00], dtype=np.uint16)
         a = bits.view(np.float16)
         ja = JArray(JShort)(3)
-        ja[0:3] = a[::-1]
+        for i, error in ((0, OverflowError), (1, OverflowError), (2, ValueError)):
+            with self.assertRaises(error):
+                ja[0:1] = a[i:i + 1]
+        with self.assertRaises(ValueError):
+            ja[0:3] = a[::-1]
         self.assertEqual(list(ja), [0, 0, 0])
 
     def testArrayConversionFail(self):
