@@ -84,6 +84,15 @@ public class PyCounterNGTest extends PyTestHarness
     assertEquals((int) mc.get(0).getValue(), 3);
   }
 
+  @Test(expectedExceptions = ArithmeticException.class)
+  public void testMostCommonCountOutsideInt()
+  {
+    // A count that does not fit an int raises rather than wrapping.
+    PyCounter c = PyCollections.using(context).counter();
+    c.put(context.str("big"), context.$int(1L << 32));
+    c.mostCommon();
+  }
+
   @Test
   public void testMostCommonN()
   {

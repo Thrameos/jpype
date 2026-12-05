@@ -151,7 +151,8 @@ public interface PyCounter extends PyDict
     {
       PyTuple t = (PyTuple) o;
       PyObject key = t.get(0);
-      int count = (int) t.builtin().asLong(t.get(1));
+      // Raises for a count outside int, as getCount() and total() do.
+      int count = Math.toIntExact(t.builtin().asLong(t.get(1)));
       out.add(new AbstractMap.SimpleEntry<>(key, count));
     }
     return out;
