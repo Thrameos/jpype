@@ -607,6 +607,8 @@ static PyObject* PyJPModule_attachThread(PyObject* module)
 	JPContext* context = PyJPModule_getContext(module);
 	if (context == nullptr)
 		return nullptr;
+	// Attaching needs a live JVM; raise JVMNotRunning as for any other call.
+	assertJVMRunning(context, JP_STACKINFO());
 	context->attachCurrentThread();
 	Py_RETURN_NONE;
 	JP_PY_CATCH(nullptr);
@@ -618,6 +620,8 @@ static PyObject* PyJPModule_attachThreadAsDaemon(PyObject* module)
 	JPContext* context = PyJPModule_getContext(module);
 	if (context == nullptr)
 		return nullptr;
+	// Attaching needs a live JVM; raise JVMNotRunning as for any other call.
+	assertJVMRunning(context, JP_STACKINFO());
 	context->attachCurrentThreadAsDaemon();
 	Py_RETURN_NONE;
 	JP_PY_CATCH(nullptr);

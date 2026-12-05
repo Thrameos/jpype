@@ -88,3 +88,29 @@ class SubclassCheckAfterShutdownTestCase(common.unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn("TypeError issubclass() arg 1 must be a class", p.stdout)
         self.assertIn("True", p.stdout)
+
+
+class AttachNotRunningTestCase(common.JPypeTestCase):
+    """ Attaching a thread needs a running JVM; that is an exception, not a crash. """
+
+    def check(self, setup, attach):
+        code = ("import warnings, jpype, _jpype\n"
+                "warnings.simplefilter('ignore')\n"
+                + setup +
+                "try:\n"
+                "    " + attach + "\n"
+                "except jpype.JVMNotRunning:\n"
+                "    print('JVMNotRunning')\n")
+        p = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("JVMNotRunning", p.stdout)
+
+    def testBeforeStart(self):
+        for attach in ("jpype.attachThreadToJVM()", "_jpype.attachThreadAsDaemon()"):
+            with self.subTest(attach=attach):
+                self.check("", attach)
+
+    def testAfterShutdown(self):
+        for attach in ("jpype.attachThreadToJVM()", "_jpype.attachThreadAsDaemon()"):
+            with self.subTest(attach=attach):
+                self.check("jpype.startJVM()\njpype.shutdownJVM()\n", attach)
