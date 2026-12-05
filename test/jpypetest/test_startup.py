@@ -360,6 +360,12 @@ class StartJVMCase(unittest.TestCase):
         if jpype.getJVMVersion()[0] >= 21:
             module = jpype.JClass("org.jpype.internal.NativeContext").class_.getModule()
             self.assertTrue(module.isNativeAccessEnabled())
+            # The classpath gets it too, as without the module.
+            mx = jpype.JClass("java.lang.management.ManagementFactory").getRuntimeMXBean()
+            passed = [str(a) for a in mx.getInputArguments()
+                      if str(a).startswith("--enable-native-access")]
+            self.assertEqual(len(passed), 1, passed)
+            self.assertIn("ALL-UNNAMED", passed[0].partition("=")[2].split(","))
 
     def testNativeAccessUserOverrideNotDuplicated(self):
         # A caller-supplied --enable-native-access option should not be
@@ -376,4 +382,7 @@ class StartJVMCase(unittest.TestCase):
         mx = jpype.JClass("java.lang.management.ManagementFactory").getRuntimeMXBean()
         passed = [str(a) for a in mx.getInputArguments()
                   if str(a).startswith("--enable-native-access")]
-        self.assertEqual(passed, ["--enable-native-access=ALL-UNNAMED"])
+        # One option: the caller's modules, and org.jpype, which loads
+        # JPype's native library as a named module.
+        self.assertEqual(len(passed), 1, passed)
+        self.assertIn("ALL-UNNAMED", passed[0].partition("=")[2].split(","))

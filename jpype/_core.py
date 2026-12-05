@@ -392,8 +392,20 @@ def startJVM(
     if add_exports:
         _merge_options(add_exports, [], "--add-exports")
 
-    # Native Access (JDK 21+)
-    extra_jvm_args.append("--enable-native-access=org.jpype")
+    # Native access (JDK 21+): org.jpype loads JPype's native library, and
+    # the classpath keeps the default it has without the module unless the
+    # caller names their own modules.  One option, so the caller's choice is
+    # neither dropped nor duplicated.
+    native_access: list[str] = []
+    while True:
+        values = _getOption(jvm_args, "--enable-native-access", ",")
+        if not values:
+            break
+        native_access.extend(values)
+    if not native_access:
+        native_access = ["ALL-UNNAMED"]
+    native_access.append("org.jpype")
+    extra_jvm_args.append("--enable-native-access=" + ",".join(dict.fromkeys(native_access)))
     if os.path.exists("logging.jpype"):
         extra_jvm_args.append("-Djava.util.logging.config.file=logging.jpype")
 
