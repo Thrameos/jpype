@@ -16,6 +16,7 @@
 package python.io;
 
 import java.io.Writer;
+import java.io.IOException;
 import java.util.Objects;
 
 /**
@@ -46,6 +47,7 @@ final class PyIOWriter extends Writer
   private final PyTextIOBase stream;
   private final char[] buffer;
   private int count;
+  private boolean closed;
 
   PyIOWriter(PyTextIOBase stream)
   {
@@ -79,9 +81,18 @@ final class PyIOWriter extends Writer
     count -= n;
   }
 
-  @Override
-  public void write(char[] cbuf, int off, int len)
+  // OutputStream and Writer raise IOException once closed; the buffer would
+  // otherwise take the write and never send it.
+  private void ensureOpen() throws IOException
   {
+    if (closed)
+      throw new IOException("Stream closed");
+  }
+
+  @Override
+  public void write(char[] cbuf, int off, int len) throws IOException
+  {
+    ensureOpen();
     Objects.checkFromIndexSize(off, len, cbuf.length);
     if (len == 0)
       return;
@@ -113,8 +124,9 @@ final class PyIOWriter extends Writer
   }
 
   @Override
-  public void flush()
+  public void flush() throws IOException
   {
+    ensureOpen();
     flushBuffer(false);
     stream.flush();
   }
@@ -122,8 +134,16 @@ final class PyIOWriter extends Writer
   @Override
   public void close()
   {
-    flushBuffer(true);
-    stream.close();
+    if (closed)
+      return;
+    closed = true;
+    try
+    {
+      flushBuffer(true);
+    } finally
+    {
+      stream.close();
+    }
   }
 
 }

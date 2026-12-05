@@ -102,6 +102,28 @@ public class PyIOStreamAdapterNGTest extends PyTestHarness
   }
 
   @Test
+  public void testOutputStreamWriteAfterCloseThrows() throws IOException
+  {
+    // OutputStream's contract: IOException once closed, not a dropped write.
+    OutputStream out = IO.using(context).bytesIO().asOutputStream();
+    out.close();
+    out.close();
+    assertThrows(IOException.class, () -> out.write('x'));
+    assertThrows(IOException.class, () -> out.write(new byte[3], 0, 3));
+    assertThrows(IOException.class, out::flush);
+  }
+
+  @Test
+  public void testWriterWriteAfterCloseThrows() throws IOException
+  {
+    java.io.Writer out = IO.using(context).stringIO().asWriter();
+    out.close();
+    out.close();
+    assertThrows(IOException.class, () -> out.write("x"));
+    assertThrows(IOException.class, out::flush);
+  }
+
+  @Test
   public void testRoundTripThroughBothAdapters() throws IOException
   {
     PyBytesIO source = IO.using(context).bytesIO(context.bytesFromHex("74657374"));

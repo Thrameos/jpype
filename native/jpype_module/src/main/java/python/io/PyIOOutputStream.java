@@ -15,6 +15,7 @@
  */
 package python.io;
 
+import java.io.IOException;
 import java.util.Arrays;
 import java.util.Objects;
 import python.lang.PyBytes;
@@ -40,6 +41,7 @@ final class PyIOOutputStream extends java.io.OutputStream
   private final PyBufferedIOBase stream;
   private final byte[] buffer;
   private int count;
+  private boolean closed;
 
   PyIOOutputStream(PyBufferedIOBase stream)
   {
@@ -61,17 +63,27 @@ final class PyIOOutputStream extends java.io.OutputStream
     count = 0;
   }
 
-  @Override
-  public void write(int b)
+  // OutputStream and Writer raise IOException once closed; the buffer would
+  // otherwise take the write and never send it.
+  private void ensureOpen() throws IOException
   {
+    if (closed)
+      throw new IOException("Stream closed");
+  }
+
+  @Override
+  public void write(int b) throws IOException
+  {
+    ensureOpen();
     if (count >= buffer.length)
       flushBuffer();
     buffer[count++] = (byte) b;
   }
 
   @Override
-  public void write(byte[] b, int off, int len)
+  public void write(byte[] b, int off, int len) throws IOException
   {
+    ensureOpen();
     Objects.checkFromIndexSize(off, len, b.length);
     if (len == 0)
       return;
@@ -89,8 +101,9 @@ final class PyIOOutputStream extends java.io.OutputStream
   }
 
   @Override
-  public void flush()
+  public void flush() throws IOException
   {
+    ensureOpen();
     flushBuffer();
     stream.flush();
   }
@@ -98,8 +111,16 @@ final class PyIOOutputStream extends java.io.OutputStream
   @Override
   public void close()
   {
-    flushBuffer();
-    stream.close();
+    if (closed)
+      return;
+    closed = true;
+    try
+    {
+      flushBuffer();
+    } finally
+    {
+      stream.close();
+    }
   }
 
 }
