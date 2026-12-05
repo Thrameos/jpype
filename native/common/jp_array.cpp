@@ -593,7 +593,7 @@ JPPyObject JPArray::toList(JPPrimitiveType* dtype, bool wrap)
 	for (jsize i = 0; i < m_Length; ++i)
 	{
 		JPPyObject item = getItem(i);
-		if (item.get() != nullptr && PyObject_IsInstance(item.get(), (PyObject*) st->PyJPArray_Type))
+		if (item.get() != nullptr && PyObject_TypeCheck(item.get(), st->PyJPArray_Type))
 			item = ((PyJPArray*) item.get())->m_Array->toList(dtype, wrap);
 		PyList_SET_ITEM(list.get(), i, item.keep());
 	}
