@@ -66,7 +66,10 @@ void convertJavaToPython(JPContext* context, jthrowable th)
 		);  // borrowed reference, lifespan held by th
 
 
-		if (py_instance_ptr != 0)
+		// The Python exception belongs to the interpreter whose proxy
+		// raised it; in any other interpreter it is converted as the Java
+		// exception it is (see the same guard in convertToPythonObject).
+		if (py_instance_ptr != 0 && ((JPProxy*) py_instance_ptr)->m_Context == context)
 		{
 			JPProxy* jp_proxy = (JPProxy*) py_instance_ptr;
 			PyJPProxy* py_proxy = jp_proxy->m_Instance;
