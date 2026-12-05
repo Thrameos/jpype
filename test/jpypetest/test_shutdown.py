@@ -286,6 +286,7 @@ class ShutdownTest(unittest.TestCase):
         cls.jobj = jpype.java.lang.Object()
         cls.jcls = jpype.JClass("java.lang.String")
         cls.jarray = jpype.JArray(jpype.JInt)([1, 2, 3, 4])
+        cls.jiter_type = type(iter(cls.jarray))
 
         # Then blow everything up
         jpype.shutdownJVM()
@@ -305,6 +306,15 @@ class ShutdownTest(unittest.TestCase):
     def testArraySetSlice(self):
         with self.assertRaises(jpype.JVMNotRunning):
             type(self).jarray[0:2] = [1, 2]
+
+    def testArrayIter(self):
+        # A failed iter() must not leave an iterator (and a reference to
+        # its type) behind.
+        before = sys.getrefcount(type(self).jiter_type)
+        for _ in range(10):
+            with self.assertRaises(jpype.JVMNotRunning):
+                iter(type(self).jarray)
+        self.assertEqual(sys.getrefcount(type(self).jiter_type), before)
 
     def testArrayStr(self):
         with self.assertRaises(jpype.JVMNotRunning):

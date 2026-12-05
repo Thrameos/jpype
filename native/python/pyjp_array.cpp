@@ -140,23 +140,23 @@ static PyObject *PyJPArray_iter(PyJPArray *self)
 	JP_PY_TRY("PyJPArray_iter");
 	if (self->m_Array == nullptr)
 		JP_RAISE(PyExc_ValueError, "Null array");
+	// The frame first: it raises when the JVM is not running.
+	JPJavaFrame frame = JPJavaFrame::outer(PyJPObject_getContext((PyObject*) self));
 	PyJPModuleState* st = ((PyJPClass*) Py_TYPE(self))->m_State;
-	auto *it = (PyJPArrayIter*) st->PyJPArrayIter_Type->tp_alloc(st->PyJPArrayIter_Type, 0);
-	if (it == nullptr)
-		return nullptr; // GCOVR_EXCL_LINE
+	JPPyObject owner = JPPyObject::call(st->PyJPArrayIter_Type->tp_alloc(st->PyJPArrayIter_Type, 0));
+	auto *it = (PyJPArrayIter*) owner.get();
 
 	// Resolve the underlying Java array once, up front, as a real global
 	// reference this iterator holds for its own lifetime -- see
 	// PyJPArrayIter::m_Resolved's comment above for why a plain
 	// NewGlobalRef (not the pooled jref mechanism) is the right tool
 	// here.
-	JPJavaFrame frame = JPJavaFrame::outer(PyJPObject_getContext((PyObject*) self));
 	it->m_Resolved = frame.NewGlobalRef(self->m_Array->getJava(frame));
 
 	Py_INCREF(self);
 	it->m_Array = self;
 	it->m_Index = 0;
-	return (PyObject*) it;
+	return owner.keep();
 	JP_PY_CATCH(nullptr);
 }
 
