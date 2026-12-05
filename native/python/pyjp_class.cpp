@@ -906,7 +906,8 @@ PyObject* PyJPClass_subclasscheck(PyTypeObject *type, PyTypeObject *test)
 			PyErr_SetString(PyExc_TypeError, "issubclass() arg 1 must be a class");
 			return nullptr;
 		}
-		if ((PyObject*) type == (PyObject*) st->PyJPObject_Type)
+		// JObject (the Python class) stands for every Java object type.
+		if ((PyObject*) type == st->JObject)
 			return PyBool_FromLong(PyJP_IsSubClassSingle(st->PyJPObject_Type, test));
 		return PyBool_FromLong(PyJP_IsSubClassSingle(type, test));
 	}
