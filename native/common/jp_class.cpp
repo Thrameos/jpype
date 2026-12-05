@@ -584,17 +584,22 @@ void JPClass::sequenceCheckList(JPMatch& match, PyObject* listObj, jlong length)
 	JP_TRACE_IN("JPClass::sequenceCheckList");
 	// Same algorithm as sequenceCheck (see there for the cacheable
 	// rationale), but for a PyList_CheckExact object specifically:
-	// PyList_GET_ITEM indexes straight into the list's backing array with
-	// a borrowed reference (valid for the object's lifetime, no
-	// PySequence_GetItem protocol dispatch, no refcount churn per
-	// element).
+	// PyList_GET_ITEM indexes straight into the list's backing array (no
+	// PySequence_GetItem protocol dispatch).
 	match.type = JPMatch::_implicit;
 	PyTypeObject *cachedType = nullptr;
 	JPMatch::Type cachedQuality = JPMatch::_none;
 	for (jlong i = 0; i < length && match.type > JPMatch::_none; i++)
 	{
-		PyObject *obj = PyList_GET_ITEM(listObj, (Py_ssize_t) i);
-		sequenceCheckStep(this, match, obj, cachedType, cachedQuality);
+		// Matching an item can run Python code that changes the list; a list
+		// that shrank no longer matches, and the item is owned while used.
+		if ((Py_ssize_t) i >= PyList_GET_SIZE(listObj))
+		{
+			match.type = JPMatch::_none;
+			break;
+		}
+		JPPyObject obj = JPPyObject::use(PyList_GET_ITEM(listObj, (Py_ssize_t) i));
+		sequenceCheckStep(this, match, obj.get(), cachedType, cachedQuality);
 	}
 	JP_TRACE_OUT;
 }

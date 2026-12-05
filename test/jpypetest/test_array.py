@@ -412,6 +412,24 @@ class ArrayTestCase(common.JPypeTestCase):
                 self.assertEqual(list(a), [10, 11, 12])
                 self.assertEqual(list(JArray(t)(Seq())), [10, 11, 12])
 
+    def testListChangedWhileConverted(self):
+        # An item's __index__ can change the list being converted; the
+        # conversion must notice rather than read past the end.
+        class Shrink:
+            def __init__(self, lst):
+                self.lst = lst
+
+            def __index__(self):
+                self.lst.clear()
+                return 1
+
+        for t in (JByte, JShort, JInt, JLong):
+            with self.subTest(type=t.__name__):
+                lst = []
+                lst.extend([Shrink(lst)] + [7] * 1000)
+                with self.assertRaises(IndexError):
+                    JArray(t)(lst)
+
     def testJArrayConstructFromSlice(self):
         # Test that constructing a new JArray from a sliced JArray
         # correctly creates an array with the slice length, not the full array length
