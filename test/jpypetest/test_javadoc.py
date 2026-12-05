@@ -66,16 +66,11 @@ class HtmlTestCase(common.JPypeTestCase):
     def testRendererLongFirstWord(self):
         # A first word longer than the line width must not lose its first
         # character to a line break.
-        R = JClass("org.jpype.javadoc.JavadocRenderer")
-        m = R.class_.getDeclaredMethod(
-            "formatWidth", java.lang.StringBuilder, java.lang.String,
-            java.lang.Integer.TYPE, java.lang.Integer.TYPE, java.lang.Boolean.TYPE)
-        m.setAccessible(True)
+        html = JClass("org.jpype.html.Html")
+        renderer = JClass("org.jpype.javadoc.JavadocRenderer")
         word = "A" * 130
-        sb = java.lang.StringBuilder()
-        m.invoke(None, sb, word + " tail", java.lang.Integer(120),
-                 java.lang.Integer(0), java.lang.Boolean(False))
-        out = str(sb.toString())
+        doc = html.newParser().parse("<description>" + word + " tail</description>")
+        out = str(renderer().render(doc)).lstrip()
         self.assertTrue(out.startswith(word), out[:20])
         self.assertIn("tail", out)
 
