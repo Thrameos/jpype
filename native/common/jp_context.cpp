@@ -502,19 +502,26 @@ void JPContext::detachJVM()
 std::string getShared()
 {
 #ifdef WIN32
-	// Windows specific
-	char path[MAX_PATH];
+	wchar_t wpath[MAX_PATH];
 	HMODULE hm = NULL;
-	if (GetModuleHandleEx(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+	if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
 		GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-		(LPCSTR) &getShared, &hm) != 0 &&
-		GetModuleFileName(hm, path, sizeof(path)) != 0)
+		(LPCWSTR) &getShared, &hm) != 0 &&
+		GetModuleFileNameW(hm, wpath, MAX_PATH) != 0)
 	{
-		// This is needed when there is no-ascii characters in path
-		char shortPathBuffer[MAX_PATH];
-		long len = GetShortPathName(path, shortPathBuffer, MAX_PATH);
-		if (len != 0)
-			return std::string(shortPathBuffer);
+		wchar_t wShortPath[MAX_PATH];
+		long len = GetShortPathNameW(wpath, wShortPath, MAX_PATH);
+		wchar_t* finalWPath = (len != 0) ? wShortPath : wpath;
+		int utf8Len = WideCharToMultiByte(CP_UTF8, 0, finalWPath, -1, NULL, 0, NULL, NULL);
+		if (utf8Len > 0) {
+			std::string result(utf8Len - 1, '\0');
+			WideCharToMultiByte(CP_UTF8, 0, finalWPath, -1, &result[0], utf8Len, NULL, NULL);
+			return result;
+		} else {
+			std::cout << "[ERROR] WideCharToMultiByte failed." << std::endl;
+		}
+	} else {
+		std::cout << "[ERROR] GetModuleFileNameW failed." << std::endl;
 	}
 #else
 	// Linux specific
