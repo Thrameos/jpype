@@ -1,15 +1,18 @@
-# Downstream canary: run orekit_jpype's test suite against JPype master and
-# against the JPype release it pins, and fail only on tests that pass on the
-# release but fail on master.  Findings are triaged by hand; nothing is filed
-# automatically.
-name: Canary (orekit_jpype)
+# Downstream canary: run downstream projects' test suites against this JPype
+# and against the JPype release each project pins, and fail only on tests that
+# pass on the release but fail here.  Findings are triaged by hand; nothing is
+# filed automatically.  See doc/canary.md.
+name: Downstream canary
 
 on:
+  # Release candidates: pull requests into a release branch, as release.yml.
+  pull_request:
+    branches: ['releases/**']
+  # On demand: gh workflow run canary.yml --ref <branch>
+  workflow_dispatch:
+  # Weekly, on master.
   schedule:
     - cron: '23 4 * * 1'
-  workflow_dispatch:
-  push:
-    branches: [ci/canary-orekit]
 
 permissions:
   contents: read
@@ -50,10 +53,10 @@ jobs:
         run: git clone --depth 1 https://gitlab.orekit.org/orekit/orekit_jpype.git orekit
       - name: Run on the pinned JPype release
         run: jpype/.github/canary/run_orekit.sh baseline
-      - name: Run on JPype master
+      - name: Run on this JPype build
         run: jpype/.github/canary/run_orekit.sh canary "$(ls $GITHUB_WORKSPACE/dist/*.whl)"
       - name: Compare
-        run: python jpype/.github/canary/compare.py results/baseline results/canary
+        run: python jpype/.github/canary/compare.py orekit_jpype results/baseline results/canary
       - uses: actions/upload-artifact@v4
         if: always()
         with:

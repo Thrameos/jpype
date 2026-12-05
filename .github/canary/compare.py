@@ -1,10 +1,11 @@
-"""Compare a downstream suite's results on released JPype and on master.
+"""Compare a downstream suite's results on released JPype and on this build.
 
-Only what passes on the release and fails on master is reported: failures
+Only what passes on the release and fails on this build is reported: failures
 both share are the downstream project's own.  A run that crashed (no
-JUnit file, or killed by a signal) counts as failing all its tests.
+JUnit file, or killed by a signal) on this build counts as failing all its
+tests.
 
-Usage: compare.py <baseline dir> <canary dir>
+Usage: compare.py <project> <baseline dir> <canary dir>
 Writes a Markdown summary to $GITHUB_STEP_SUMMARY and exits 1 on any
 regression.
 """
@@ -44,11 +45,11 @@ def load(root):
     return version, codes, runs
 
 
-def main(base_dir, canary_dir):
+def main(project, base_dir, canary_dir):
     base_version, base_codes, base_runs = load(base_dir)
     canary_version, canary_codes, canary_runs = load(canary_dir)
-    lines = ["## orekit_jpype canary", "",
-             "Baseline: %s; canary: %s" % (base_version, canary_version), ""]
+    lines = ["## %s canary" % project, "",
+             "Baseline: %s; this build: %s" % (base_version, canary_version), ""]
     regressions = []
     for name, base in base_runs.items():
         canary = canary_runs.get(name)
@@ -67,10 +68,10 @@ def main(base_dir, canary_dir):
             if now not in ("pass", "skip"):
                 regressions.append("| %s | `%s` | %s |" % (name, key, now))
     if regressions:
-        lines += ["**Passing on the release, failing on master:**", "",
-                  "| Run | Test | On master |", "|---|---|---|"] + regressions
+        lines += ["**Passing on the release, failing on this build:**", "",
+                  "| Run | Test | On this build |", "|---|---|---|"] + regressions
     else:
-        lines.append("No regressions: everything that passes on the release passes on master.")
+        lines.append("No regressions: everything that passes on the release passes on this build.")
     shared = sum(1 for run in base_runs.values() if run
                  for outcome in run.values() if outcome == "fail")
     lines += ["", "Failing on both (not reported): %d" % shared]
@@ -84,4 +85,4 @@ def main(base_dir, canary_dir):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1], sys.argv[2]))
+    sys.exit(main(sys.argv[1], sys.argv[2], sys.argv[3]))
