@@ -102,6 +102,14 @@ class JBridgeTestCase(common.JPypeTestCase):
         jd.putAll(h)
         self.assertEqual(d, {"a": 1, "b": 2, "c": 3})
 
+    def testDictEntrySetToArray(self):
+        # The entry set holds Map.Entry objects, in either toArray form.
+        Entry = JClass("java.util.Map$Entry")
+        es = (self.PyDict @ {"a": 1, "b": 2}).entrySet()
+        for arr in (es.toArray(), es.toArray(JArray(Entry)(0))):
+            self.assertEqual(sorted((str(e.getKey()), int(e.getValue())) for e in arr),
+                             [("a", 1), ("b", 2)])
+
     def testEnumerate(self):
         l = list([1,2,3])
         obj = enumerate(l)

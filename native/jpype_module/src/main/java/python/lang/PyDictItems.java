@@ -16,7 +16,6 @@
 package python.lang;
 
 import java.util.AbstractSet;
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Iterator;
 import java.util.Map;
@@ -227,7 +226,13 @@ public class PyDictItems extends AbstractSet<Map.Entry<PyObject, PyObject>> impl
   @Override
   public Object[] toArray()
   {
-    return new ArrayList<>(builtin.list(items)).toArray();
+    // The entries, as the iterator gives them, not the items' Python
+    // tuples.  Not through `new ArrayList<>(this)`, which calls toArray().
+    Object[] result = new Object[size()];
+    int i = 0;
+    for (Object o : this)
+      result[i++] = o;
+    return result;
   }
 
   /**
@@ -237,8 +242,18 @@ public class PyDictItems extends AbstractSet<Map.Entry<PyObject, PyObject>> impl
    * @return An array containing the dictionary's items.
    */
   @Override
+  @SuppressWarnings("unchecked")
   public <T> T[] toArray(T[] a)
   {
-    return new ArrayList<>(builtin.list(items)).toArray(a);
+    int size = size();
+    if (a.length < size)
+      a = (T[]) java.lang.reflect.Array.newInstance(a.getClass().getComponentType(), size);
+    int i = 0;
+    Object[] result = a;
+    for (Object o : this)
+      result[i++] = o;
+    if (a.length > size)
+      a[size] = null;
+    return a;
   }
 }
