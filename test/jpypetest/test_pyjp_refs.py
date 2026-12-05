@@ -73,6 +73,23 @@ class PyJPRefsTestCase(common.JPypeTestCase):
         with self.assertRaisesRegex(RuntimeError, "subclass check failed"):
             PyObject @ Target()
 
+    def testModuleStateOwnsNumberTypes(self):
+        # The module state releases each type it holds when the module is
+        # cleared, so it must own a reference: one reference more than the
+        # garbage collector can see, as _JObject has.
+        import gc
+
+        def unseen(tp):
+            gc.collect()
+            referrers = gc.get_referrers(tp)
+            count = sys.getrefcount(tp) - len(referrers)
+            del referrers
+            return count
+        expected = unseen(_jpype._JObject)
+        for name in ("_JNumberLong", "_JNumberFloat", "_JBoolean"):
+            with self.subTest(name):
+                self.assertEqual(unseen(getattr(_jpype, name)), expected)
+
     def testJBooleanBoolRaises(self):
         with self.assertRaisesRegex(ValueError, "no truth value"):
             JBoolean(_BadBool())

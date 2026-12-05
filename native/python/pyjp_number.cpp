@@ -777,6 +777,8 @@ void PyJPNumber_initType(PyObject* module, PyJPModuleState* st)
 	st->PyJPNumberLong_Type = (PyTypeObject*) PyJPClass_FromSpecWithBases(module, &numberLongSpec, bases.get(), longOffset);
 	JP_PY_CHECK(); // GCOVR_EXCL_LINE
 	PyJPClass_SetJValueFn(st->PyJPNumberLong_Type, &longJValue);
+	// PyModule_AddObject steals a reference; the module state keeps its own.
+	Py_INCREF((PyObject*) st->PyJPNumberLong_Type);
 	PyModule_AddObject(module, "_JNumberLong", (PyObject*) st->PyJPNumberLong_Type);
 	JP_PY_CHECK(); // GCOVR_EXCL_LINE
 
@@ -784,6 +786,7 @@ void PyJPNumber_initType(PyObject* module, PyJPModuleState* st)
 	st->PyJPNumberFloat_Type = (PyTypeObject*) PyJPClass_FromSpecWithBases(module, &numberFloatSpec, bases.get(),
 			offsetof (struct PyJPFloat, extra));
 	JP_PY_CHECK(); // GCOVR_EXCL_LINE
+	Py_INCREF((PyObject*) st->PyJPNumberFloat_Type);
 	PyModule_AddObject(module, "_JNumberFloat", (PyObject*) st->PyJPNumberFloat_Type);
 	JP_PY_CHECK(); // GCOVR_EXCL_LINE
 
@@ -794,6 +797,7 @@ void PyJPNumber_initType(PyObject* module, PyJPModuleState* st)
 	st->PyJPNumberBool_Type = (PyTypeObject*) PyJPClass_FromSpecWithBases(module, &numberBooleanSpec, bases.get(), longOffset);
 	JP_PY_CHECK(); // GCOVR_EXCL_LINE
 	PyJPClass_SetJValueFn(st->PyJPNumberBool_Type, &longJValue);
+	Py_INCREF((PyObject*) st->PyJPNumberBool_Type);
 	PyModule_AddObject(module, "_JBoolean", (PyObject*) st->PyJPNumberBool_Type);
 	JP_PY_CHECK(); // GCOVR_EXCL_LINE
 
