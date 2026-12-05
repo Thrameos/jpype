@@ -963,6 +963,8 @@ static PyObject *PyJPModule_gcStats(PyObject* module, PyObject *obj)
 	JPContext *context = PyJPModule_getContext(module);
 	if (context == nullptr)
 		return nullptr;
+	// The collector belongs to a running JVM.
+	assertJVMRunning(context, JP_STACKINFO());
 
 	JPGCStats stats;
 	context->m_GC->getStats(stats);
@@ -1194,24 +1196,30 @@ static PyObject *PyJPModule_bootstrap(PyObject *module)
 
 static PyObject *PyJPModule_context(PyObject* module, PyObject *obj)
 {
+	JP_PY_TRY("PyJPModule_context");
 	JPContext *context = PyJPModule_getContext(module);
 	if (context == nullptr)
 		return nullptr;
+	assertJVMRunning(context, JP_STACKINFO());
 	JPJavaFrame frame = JPJavaFrame::outer(context);
 	jvalue v;
 	v.l = context->getJavaContext();
 	return context->_java_lang_Object->convertToPythonObject(frame, v, false).keep();
+	JP_PY_CATCH(nullptr);
 }
 
 static PyObject *PyJPModule_interpreter(PyObject* module, PyObject *obj)
 {
+	JP_PY_TRY("PyJPModule_interpreter");
 	JPContext *context = PyJPModule_getContext(module);
 	if (context == nullptr)
 		return nullptr;
+	assertJVMRunning(context, JP_STACKINFO());
 	JPJavaFrame frame = JPJavaFrame::outer(context);
 	jvalue v;
 	v.l = context->m_Interpreter;
 	return context->_java_lang_Object->convertToPythonObject(frame, v, false).keep();
+	JP_PY_CATCH(nullptr);
 }
 
 

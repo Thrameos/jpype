@@ -114,3 +114,17 @@ class AttachNotRunningTestCase(common.JPypeTestCase):
         for attach in ("jpype.attachThreadToJVM()", "_jpype.attachThreadAsDaemon()"):
             with self.subTest(attach=attach):
                 self.check("jpype.startJVM()\njpype.shutdownJVM()\n", attach)
+
+
+class ContextNotRunningTestCase(AttachNotRunningTestCase):
+    """ The module's context objects need a running JVM. """
+
+    def testBeforeStart(self):
+        for call in ("_jpype.context()", "_jpype.interpreter()"):
+            with self.subTest(call=call):
+                self.check("", call)
+
+    def testAfterShutdown(self):
+        for call in ("_jpype.context()", "_jpype.interpreter()"):
+            with self.subTest(call=call):
+                self.check("jpype.startJVM()\njpype.shutdownJVM()\n", call)
