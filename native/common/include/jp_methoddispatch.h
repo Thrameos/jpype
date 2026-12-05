@@ -34,7 +34,7 @@ public:
 			jint modifiers);
 
 	~JPMethodDispatch() override;
-    JPMethodDispatch(const JPMethodDispatch& method) = delete;
+	JPMethodDispatch(const JPMethodDispatch& method) = delete;
 	JPMethodDispatch& operator=(const JPMethodDispatch& method) = delete;
 
 public:
@@ -65,7 +65,7 @@ public:
 	JPValue invokeConstructor(JPJavaFrame& frame, JPPyObjectVector& vargs);
 	bool matches(JPJavaFrame& frame, JPPyObjectVector& args, bool instance);
 
-	string matchReport(JPPyObjectVector& sequence);
+	string matchReport(JPJavaFrame& frame, JPPyObjectVector& sequence);
 
 	const JPMethodList& getMethodOverloads()
 	{
@@ -80,10 +80,16 @@ private:
 	 */
 	bool findOverload(JPJavaFrame& frame, JPMethodMatch &bestMatch, JPPyObjectVector& vargs, bool searchInstance, bool raise);
 
-	JPClass*      m_Class;
-	string        m_Name;
-	JPMethodList  m_Overloads;
-	jlong         m_Modifiers;
+	/** Raise (or, if !raise, just report) a "no matching overload" error
+	 * against the full overload list. Shared by the general search path
+	 * and the single-overload fast path so both produce the same message.
+	 */
+	bool raiseNoMatch(JPJavaFrame& frame, JPPyObjectVector& vargs, bool searchInstance, bool raise);
+
+	JPClass* m_Class;
+	string m_Name;
+	JPMethodList m_Overloads;
+	jlong m_Modifiers;
 
 	// Cache of the last resolved overload.  m_CachedHash[i] holds an
 	// argument hash for which this dispatch chose m_Overloads[i], and

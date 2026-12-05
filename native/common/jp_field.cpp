@@ -22,58 +22,56 @@ JPField::JPField(JPJavaFrame& frame,
 		jobject field,
 		JPClass* fieldType,
 		jint modifiers)
-: m_Field(frame, field)
 {
 	m_Class = cls;
+	m_Field = frame.storeGlobal(field);
 	m_Name = name;
 	m_Type = fieldType;
 	m_Modifiers = modifiers;
 }
 
 JPField::~JPField()
-= default;
+{
+	tryRelease(m_Field);
+}
 
 jfieldID JPField::getFieldID(JPJavaFrame& frame)
 {
 	jfieldID fid = m_FieldID.load(std::memory_order_acquire);
 	if (fid == nullptr)
 	{
-		fid = frame.FromReflectedField(m_Field.get());
+		fid = frame.FromReflectedField(frame.retrieveGlobal(m_Field));
 		m_FieldID.store(fid, std::memory_order_release);
 	}
 	return fid;
 }
 
-JPPyObject JPField::getStaticField()
+JPPyObject JPField::getStaticField(JPJavaFrame& frame)
 {
 	JP_TRACE_IN("JPField::getStaticAttribute");
-	JPJavaFrame frame = JPJavaFrame::outer();
-	return m_Type->getStaticField(frame, m_Class->getJavaClass(), getFieldID(frame));
+	return m_Type->getStaticField(frame, m_Class->getJavaClass(frame), getFieldID(frame));
 	JP_TRACE_OUT;
 }
 
-void JPField::setStaticField(PyObject *pyobj)
+void JPField::setStaticField(JPJavaFrame& frame, PyObject *pyobj)
 {
 	JP_TRACE_IN("JPField::setStaticAttribute");
-	JPJavaFrame frame = JPJavaFrame::outer();
-	m_Type->setStaticField(frame, m_Class->getJavaClass(), getFieldID(frame), pyobj);
+	m_Type->setStaticField(frame, m_Class->getJavaClass(frame), getFieldID(frame), pyobj);
 	JP_TRACE_OUT;
 }
 
-JPPyObject JPField::getField(jobject inst)
+JPPyObject JPField::getField(JPJavaFrame& frame, jobject inst)
 {
 	JP_TRACE_IN("JPField::getAttribute");
-	JPJavaFrame frame = JPJavaFrame::outer();
-	ASSERT_NOT_NULL(m_Type);
+	ASSERT_NOT_NULL(m_Type, "JPField::getAttribute");
 	JP_TRACE("field type", m_Type->getCanonicalName());
 	return m_Type->getField(frame, inst, getFieldID(frame));
 	JP_TRACE_OUT;
 }
 
-void JPField::setField(jobject inst, PyObject *pyobj)
+void JPField::setField(JPJavaFrame& frame, jobject inst, PyObject *pyobj)
 {
 	JP_TRACE_IN("JPField::setAttribute");
-	JPJavaFrame frame = JPJavaFrame::outer();
 	m_Type->setField(frame, inst, getFieldID(frame), pyobj);
 	JP_TRACE_OUT;
 }

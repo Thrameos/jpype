@@ -165,7 +165,7 @@ class JPypeClassLoaderAddURLTestCase(common.JPypeTestCase):
     def setUp(self):
         common.JPypeTestCase.setUp(self)
         # A fresh loader, so the shared context loader is left untouched.
-        self.loader = jpype.JClass("org.jpype.JPypeClassLoader")(None)
+        self.loader = jpype.JClass("org.jpype.internal.DynamicClassLoader")(None)
         self.URL = jpype.JClass("java.net.URL")
 
     def testHttpURL(self):

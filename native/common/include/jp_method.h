@@ -49,7 +49,7 @@ public:
 	 */
 	JPMatch::Type matches(JPJavaFrame &frame, JPMethodMatch& match, bool isInstance, JPPyObjectVector& args);
 	JPPyObject invoke(JPJavaFrame &frame, JPMethodMatch& match, JPPyObjectVector& arg, bool instance);
-	JPPyObject invokeCallerSensitive(JPMethodMatch& match, JPPyObjectVector& arg, bool instance);
+	JPPyObject invokeCallerSensitive(JPJavaFrame& frame, JPMethodMatch& match, JPPyObjectVector& arg, bool instance);
 	jobject getReceiver(JPJavaFrame& frame, JPMethodMatch& match, JPPyObjectVector& arg);
 	JPValue invokeConstructor(JPJavaFrame &frame, JPMethodMatch& match, JPPyObjectVector& arg);
 
@@ -95,19 +95,19 @@ public:
 
 	string toString() const;
 
-	string matchReport(JPPyObjectVector& args);
+	string matchReport(JPJavaFrame& frame, JPPyObjectVector& args);
 	bool checkMoreSpecificThan(JPMethod* other) const;
 
-	jobject getJava()
+	jobject getJava(JPJavaFrame& frame)
 	{
-		return m_Method.get();
+		return frame.retrieveGlobal(m_Method);
 	}
 
-    JPMethod& operator=(const JPMethod&) = delete;
+	JPMethod& operator=(const JPMethod&) = delete;
 
 private:
-	void packArgs(JPJavaFrame &frame, JPMethodMatch &match, vector<jvalue> &v, JPPyObjectVector &arg);
-	void ensureTypeCache();
+	void packArgs(JPJavaFrame& frame, JPMethodMatch &match, vector<jvalue> &v, JPPyObjectVector &arg);
+	void ensureTypeCache(JPJavaFrame& frame);
 	// Resolved on first use rather than at wrapper creation: JNI
 	// FromReflectedMethod initializes the declaring class, which would run
 	// its static initializer for JClass(name, initialize=False).  The lookup
@@ -117,14 +117,14 @@ private:
 	JPMethod(const JPMethod& o);
 
 private:
-	JPClass*                 m_Class{};
-	string                   m_Name;
-	JPObjectRef              m_Method;
+	JPClass*				 m_Class{};
+	string				   m_Name;
+	jref					 m_Method;
 	std::atomic<jmethodID>   m_MethodID{nullptr};
-	JPClass*                 m_ReturnType{};
-	JPClassList              m_ParameterTypes;
-	JPMethodList             m_MoreSpecificOverloads;
-	jint                     m_Modifiers{};
+	JPClass*				 m_ReturnType{};
+	JPClassList			  m_ParameterTypes;
+	JPMethodList			 m_MoreSpecificOverloads;
+	jint					 m_Modifiers{};
 } ;
 
 #endif // _JPMETHOD_H_

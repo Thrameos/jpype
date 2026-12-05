@@ -27,8 +27,7 @@ import common
 class ReferenceQueueTestCase(common.JPypeTestCase):
     def setUp(self):
         common.JPypeTestCase.setUp(self)
-        self.refqueue = jpype.JClass(
-            'org.jpype.ref.JPypeReferenceQueue').getInstance()
+        self.refqueue = _jpype.context().getReferenceQueue()
 
     def testAccess(self):
         # Make sure we can get the instance
@@ -86,7 +85,8 @@ class ReferenceQueueExitTestCase(common.unittest.TestCase):
             "import jpype, jpype._core\n"
             "from jpype import JClass, JProxy\n"
             "jpype.startJVM()\n"
-            "queue = JClass('org.jpype.ref.JPypeReferenceQueue').getInstance()\n"
+            "import _jpype\n"
+            "queue = _jpype.context().getReferenceQueue()\n"
             "jpype._core._JStopReferenceQueue()\n"
             "Thread = JClass('java.lang.Thread')\n"
             "names = [str(t.getName()) for t in Thread.getAllStackTraces().keySet()]\n"
@@ -108,7 +108,7 @@ class ReferenceQueueStopWorkerTestCase(common.JPypeTestCase):
 
     def setUp(self):
         common.JPypeTestCase.setUp(self)
-        self.queue = JClass('org.jpype.ref.JPypeReferenceQueue').getInstance()
+        self.queue = _jpype.context().getReferenceQueue()
 
     def workerAlive(self):
         Thread = JClass('java.lang.Thread')
