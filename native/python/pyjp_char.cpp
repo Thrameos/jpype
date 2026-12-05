@@ -268,7 +268,7 @@ static PyObject * PyJPChar_new(PyTypeObject *type, PyObject *pyargs, PyObject * 
 	JPValue jv;
 	PyObject *in = PyTuple_GetItem(pyargs, 0);
 	// A Java null Character is stored as U+0000; it has no value to copy.
-	if (PyObject_TypeCheck(in, PyJPChar_Type) && assertNotNull(in))
+	if (PyObject_TypeCheck(in, ((PyJPClass*) type)->m_State->PyJPChar_Type) && assertNotNull(in))
 		return nullptr;
 	// A boxed Character of a str outside the BMP has always raised
 	// OverflowError, where JChar and assignment into a char raise

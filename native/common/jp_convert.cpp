@@ -634,11 +634,13 @@ bool classifyBufferSource(const char* format, int itemsize, JPBufferSource& out)
 	switch (base)
 	{
 		case '?':
-		case 'c':
 		case 'b':
 			out.kind = 'i';
 			out.size = 1;
 			return true;
+		// A 'c' item is one byte of a bytes object, which Python reads as
+		// 0..255, so it is unsigned (as in getConverter).
+		case 'c':
 		case 'B':
 			out.kind = 'u';
 			out.size = 1;
