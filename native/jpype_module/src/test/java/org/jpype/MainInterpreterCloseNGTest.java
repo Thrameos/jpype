@@ -93,13 +93,57 @@ public class MainInterpreterCloseNGTest
           "");
 
   // Closing a started main interpreter ends Python for the whole JVM, so
-  // that runs in a child JVM rather than in the shared test JVM.
+  // these run in a child JVM rather than in the shared test JVM.
   @Test(timeOut = 120000)
   public void testCloseWithSubinterpreterAndBusyThread() throws Exception
   {
+    String out = runChild(CHILD);
+    assertTrue(out.contains("cannot be closed from a call running in it"), out);
+    assertTrue(out.contains("sub: 4"), out);
+    assertTrue(out.contains("busy: finished"), out);
+    assertEquals(out.split("after: Python interpreter is closed", -1).length - 1, 2, out);
+    // threading is imported after the subinterpreter starts; finalizing
+    // must still find the starting thread's own thread state.
+    assertFalse(out.contains("Exception ignored"), out);
+  }
+
+  // The child closes from a thread other than the one that started Python,
+  // which is still alive; Python threads and atexit handlers still finish.
+  private static final String CHILD_OTHER_THREAD = String.join("\n",
+          "import org.jpype.*;",
+          "public class Child {",
+          "  public static void main(String[] args) throws Exception {",
+          "    MainInterpreter main = MainInterpreter.getInstance();",
+          "    main.start();",
+          "    new Script(main).exec(\"import atexit, threading, time\\n\"",
+          "        + \"def work():\\n\"",
+          "        + \"    time.sleep(0.5)\\n\"",
+          "        + \"    print('worker: finished', flush=True)\\n\"",
+          "        + \"threading.Thread(target=work).start()\\n\"",
+          "        + \"atexit.register(lambda: print('atexit: ran', flush=True))\\n\");",
+          "    Thread closer = new Thread(main::close);",
+          "    closer.start();",
+          "    closer.join(30000);",
+          "    System.out.println(closer.isAlive() ? \"close: hung\" : \"close: returned\");",
+          "    System.exit(0);",
+          "  }",
+          "}",
+          "");
+
+  @Test(timeOut = 120000)
+  public void testCloseFromAnotherThread() throws Exception
+  {
+    String out = runChild(CHILD_OTHER_THREAD);
+    assertTrue(out.contains("close: returned"), out);
+    assertTrue(out.contains("worker: finished"), out);
+    assertTrue(out.contains("atexit: ran"), out);
+  }
+
+  private static String runChild(String source) throws Exception
+  {
     Path dir = Files.createTempDirectory("jpype-close");
     Path child = dir.resolve("Child.java");
-    Files.write(child, CHILD.getBytes(StandardCharsets.UTF_8));
+    Files.write(child, source.getBytes(StandardCharsets.UTF_8));
     String jar = Paths.get(MainInterpreter.class.getProtectionDomain()
             .getCodeSource().getLocation().toURI()).toString();
 
@@ -116,19 +160,13 @@ public class MainInterpreterCloseNGTest
     }
     cmd.add(child.toString());
 
-    Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
-    String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
     try
     {
+      Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+      String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
       assertTrue(p.waitFor(60, TimeUnit.SECONDS), out);
       assertEquals(p.exitValue(), 0, out);
-      assertTrue(out.contains("cannot be closed from a call running in it"), out);
-      assertTrue(out.contains("sub: 4"), out);
-      assertTrue(out.contains("busy: finished"), out);
-      assertEquals(out.split("after: Python interpreter is closed", -1).length - 1, 2, out);
-      // threading is imported after the subinterpreter starts; finalizing
-      // must still find the starting thread's own thread state.
-      assertFalse(out.contains("Exception ignored"), out);
+      return out;
     } finally
     {
       Files.delete(child);
