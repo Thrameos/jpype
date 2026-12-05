@@ -208,6 +208,31 @@ public class LauncherNGTest
     assertEquals(probed.getProperty("probe.key"), "value");
   }
 
+  @Test(timeOut = 30000)
+  public void testProbeReadsUtf8() throws Exception
+  {
+    if (File.pathSeparatorChar == ';')
+      throw new org.testng.SkipException("needs a POSIX shell");
+    // The probe prints UTF-8 (it is asked to through PYTHONIOENCODING); a
+    // non-ASCII path must reach Java unchanged.
+    Path dir = newTempDir();
+    Path fake = dir.resolve("fake-python");
+    makeExecutable(fake, "#!/bin/sh\n"
+            + "printf 'jpype.lib=/tmp/caf\\303\\251/_jpype.so\\n'\n"
+            + "echo \"encoding=$PYTHONIOENCODING\"\n");
+    Launcher launcher = new Launcher();
+    java.lang.reflect.Field exe = Launcher.class.getDeclaredField("pythonExecutable");
+    exe.setAccessible(true);
+    exe.set(launcher, fake.toString());
+    java.util.Properties probed = new java.util.Properties();
+    invokePrivate(launcher, "executeProbe", new Class<?>[]
+    {
+      java.util.Properties.class
+    }, probed);
+    assertEquals(probed.getProperty("jpype.lib"), "/tmp/caf\u00e9/_jpype.so");
+    assertEquals(probed.getProperty("encoding"), "utf-8");
+  }
+
   //-- findLocalWheel -----------------------------------------------------
   @Test
   public void testFindLocalWheelMissingDirectoryReturnsNull() throws IOException

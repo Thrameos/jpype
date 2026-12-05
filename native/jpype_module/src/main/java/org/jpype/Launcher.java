@@ -22,6 +22,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.File;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -293,6 +294,8 @@ class Launcher
       LOGGER.fine("Executing probe script from resources");
 
       ProcessBuilder pb = new ProcessBuilder(cmd);
+      // The probe prints paths; read them as the UTF-8 the probe writes.
+      pb.environment().put("PYTHONIOENCODING", "utf-8");
 
       String jpypeDevPath = System.getProperty("jpype.path");
       if (jpypeDevPath != null)
@@ -325,9 +328,9 @@ class Launcher
       errDrain.setDaemon(true);
       errDrain.start();
 
-      try (InputStream is = process.getInputStream())
+      try (InputStreamReader out = new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))
       {
-        probed.load(is);
+        probed.load(out);
       }
       errDrain.join();
 
