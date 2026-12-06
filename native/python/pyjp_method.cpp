@@ -13,6 +13,7 @@
 
    See NOTICE file for details.
  *****************************************************************************/
+#include <mutex>
 #include "jpype.h"
 #include "pyjp.h"
 #include "jp_methoddispatch.h"
@@ -458,10 +459,25 @@ void PyJPMethod_initType(PyObject* module, PyJPModuleState* st)
 	// for purposes of inspect and tab completion tools. But
 	// we will just ignore their memory layout as we have our own.
 	JPPyObject tuple = JPPyTuple_Pack(&PyFunction_Type);
-	unsigned long flags = PyFunction_Type.tp_flags;
-	PyFunction_Type.tp_flags |= Py_TPFLAGS_BASETYPE;
-	st->PyJPMethod_Type = (PyTypeObject*) PyType_FromSpecWithBases(&methodSpec, tuple.get());
-	PyFunction_Type.tp_flags = flags;
+	{
+		// PyFunction_Type is shared by every interpreter in the process, and
+		// interpreters with their own GIL can run this at the same time, so
+		// the change to its flags is made under a process-wide lock.  The
+		// GIL is released while waiting, so a holder sharing this GIL can
+		// still finish.
+		static std::mutex functionFlagsLock;
+		std::unique_lock<std::mutex> lock(functionFlagsLock, std::defer_lock);
+		if (!lock.try_lock())
+		{
+			Py_BEGIN_ALLOW_THREADS
+			lock.lock();
+			Py_END_ALLOW_THREADS
+		}
+		unsigned long flags = PyFunction_Type.tp_flags;
+		PyFunction_Type.tp_flags |= Py_TPFLAGS_BASETYPE;
+		st->PyJPMethod_Type = (PyTypeObject*) PyType_FromSpecWithBases(&methodSpec, tuple.get());
+		PyFunction_Type.tp_flags = flags;
+	}
 	JP_PY_CHECK();
 
 	PyObject *doc = PyJP_NewUnboundSafeGetSet(st->PyJPMethod_Type, (getter) PyJPMethod_getDoc, (setter) PyJPMethod_setDoc);

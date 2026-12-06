@@ -187,6 +187,61 @@ public class MainInterpreterCloseNGTest
     assertEquals(p.exitValue(), 0, text);
   }
 
+  private static final String CHILD_CONCURRENT_SUBS = String.join("\n",
+          "import org.jpype.*;",
+          "import java.util.*;",
+          "import java.util.concurrent.*;",
+          "public class Child {",
+          "  public static void main(String[] args) throws Exception {",
+          "    MainInterpreter main = MainInterpreter.getInstance();",
+          "    main.start();",
+          "    Script ms = new Script(main);",
+          "    ms.exec(\"import types\\n\"",
+          "        + \"def subclassable():\\n\"",
+          "        + \"    try:\\n\"",
+          "        + \"        type('X', (types.FunctionType,), {})\\n\"",
+          "        + \"        return True\\n\"",
+          "        + \"    except TypeError:\\n\"",
+          "        + \"        return False\\n\");",
+          "    ExecutorService ex = Executors.newFixedThreadPool(6);",
+          "    for (int r = 0; r < 8; r++) {",
+          "      CyclicBarrier barrier = new CyclicBarrier(6);",
+          "      List<Future<SubInterpreter>> fs = new ArrayList<>();",
+          "      for (int i = 0; i < 6; i++)",
+          "        fs.add(ex.submit(() -> { barrier.await(); return SubInterpreterBuilder.ownGil().start(); }));",
+          "      for (Future<SubInterpreter> f : fs) {",
+          "        try { f.get().close(); }",
+          "        catch (ExecutionException e) {",
+          "          if (String.valueOf(e.getCause()).contains(\"Subinterpreters not supported\")) { System.out.println(\"skip\"); System.exit(0); }",
+          "          System.out.println(\"start failed: \" + e.getCause());",
+          "        }",
+          "      }",
+          "      if (ms.eval(\"subclassable()\").toString().equals(\"True\")) {",
+          "        System.out.println(\"function left subclassable after round \" + r);",
+          "        break;",
+          "      }",
+          "    }",
+          "    ex.shutdown();",
+          "    System.out.println(\"done\");",
+          "    System.exit(0);",
+          "  }",
+          "}",
+          "");
+
+  @Test(timeOut = 120000)
+  public void testConcurrentSubinterpreterStarts() throws Exception
+  {
+    // Interpreters with their own GIL start at the same time; each module
+    // init briefly makes the shared function type subclassable, which must
+    // neither leak to the whole process nor make another init fail.
+    String out = runChild(CHILD_CONCURRENT_SUBS);
+    if (out.contains("skip"))
+      throw new org.testng.SkipException("Subinterpreters not supported");
+    assertTrue(out.contains("done"), out);
+    assertFalse(out.contains("start failed"), out);
+    assertFalse(out.contains("left subclassable"), out);
+  }
+
   // The child exits the JVM without closing Python: Python is closed at
   // exit, after the shutdown hooks Python registered.
   private static final String CHILD_EXIT = String.join("\n",
