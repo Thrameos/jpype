@@ -47,7 +47,9 @@ import java.util.logging.Logger;
  * <p>
  * A handle is prefix(8) | code(24) | index(32).  The code is the pool's
  * 24 bits to guard its handles: each pool runs its own full-period 24-bit
- * sequence, starting from a hash of its owning interpreter's context, and
+ * sequence, starting from a hash of its owning interpreter's context and
+ * of how many pools came before it (a closed context's address is often
+ * reused by the next), and
  * every {@link #add} takes the next value and records it in the slot.
  * {@link #get} and {@link #tryRelease} only act on a handle whose code
  * matches its slot's, so a handle that was already released names nothing,
@@ -93,6 +95,7 @@ public final class GlobalPool
   private static final Logger LOGGER = Logger.getLogger(GlobalPool.class.getName());
 
   private static final AtomicInteger NEXT_PREFIX = new AtomicInteger(1);
+  private static final java.util.concurrent.atomic.AtomicLong POOLS_CREATED = new java.util.concurrent.atomic.AtomicLong();
   private static final Map<Integer, GlobalPool> REGISTRY = new ConcurrentHashMap<>();
 
   private final int prefix;
@@ -124,7 +127,7 @@ public final class GlobalPool
    * prefix, unique among currently-registered pools.
    *
    * @param contextAddress The owning interpreter's native context
-   * pointer, hashed to start this pool's sequence of codes (see class
+   * pointer, hashed with a count of pools to start this pool's sequence of codes (see class
    * Javadoc).
    */
   public GlobalPool(long contextAddress)
@@ -139,7 +142,8 @@ public final class GlobalPool
    */
   GlobalPool(long contextAddress, boolean register)
   {
-    this.code = (int) mixSeed(contextAddress) & CODE_MASK;
+    this.code = (int) mixSeed(contextAddress
+            ^ POOLS_CREATED.getAndIncrement() * 0x9E3779B97F4A7C15L) & CODE_MASK;
     codes = new int[1][];
     codes[0] = new int[BLOCK_SIZE];
     slots = new Object[1][];

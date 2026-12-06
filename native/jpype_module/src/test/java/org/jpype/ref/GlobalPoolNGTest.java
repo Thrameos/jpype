@@ -34,6 +34,16 @@ public class GlobalPoolNGTest
   }
 
   @Test
+  public void testSameContextAddressStartsDifferentCodes()
+  {
+    // A closed context's address is often reused by the next one; its
+    // pool must not repeat the old pool's codes.
+    long a = new GlobalPool(0x7f0012340000L, false).add(new Object());
+    long b = new GlobalPool(0x7f0012340000L, false).add(new Object());
+    assertNotEquals(a & 0x00FFFFFF00000000L, b & 0x00FFFFFF00000000L);
+  }
+
+  @Test
   public void testAddThenGetReturnsSameObject()
   {
     GlobalPool pool = new GlobalPool();
