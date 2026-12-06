@@ -768,16 +768,28 @@ class _LazyCache(weakref.WeakKeyDictionary):
                 with _lazy_lock:
                     pending = _jpype._lazy_pending
                     for modname in {c.__module__ for c in type_.__mro__} & pending.keys():
+                        # The module is loaded, since one of its classes
+                        # exists; it is taken from sys.modules rather than
+                        # imported, which could wait on another thread
+                        # still importing it while this lock is held.  A
+                        # class it has not yet defined stays pending.
+                        mod = sys.modules.get(modname)
+                        entries = pending.get(modname, {})
                         # One class that fails to register must not cost
                         # the others in its module their registration; the
                         # first failure is raised once they are done.
                         error = None
-                        for clsname, (javaInterface, methodsSource) in pending.pop(modname).items():
+                        for clsname in list(entries):
+                            if mod is not None and not hasattr(mod, clsname):
+                                continue
+                            javaInterface, methodsSource = entries.pop(clsname)
                             try:
-                                _jbridge._installer_register_class(modname, clsname, javaInterface, methodsSource)
+                                _jbridge._installer_register_class(modname, clsname, javaInterface, methodsSource, mod)
                             except Exception as ex:
                                 if error is None:
                                     error = ex
+                        if not entries:
+                            pending.pop(modname, None)
                         if error is not None:
                             raise error
             raise

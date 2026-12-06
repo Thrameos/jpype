@@ -150,6 +150,41 @@ class ProxyMangleCompletenessTestCase(common.JPypeTestCase):
 
 class LazyRegistrationTestCase(common.JPypeTestCase):
 
+    def testClassNotYetDefinedStaysPending(self):
+        # A miss while the module is still being run (one class defined,
+        # the next not yet) registers what exists and keeps the rest.
+        import sys
+        import types
+        mod = types.ModuleType("jpype_lazy_partial")
+        exec("class First: pass\n", mod.__dict__)
+        sys.modules[mod.__name__] = mod
+        iface = jpype.JClass("java.util.RandomAccess")
+        missing = object()
+        methods = _jpype._methods.get(iface, missing)
+        try:
+            _jpype._lazy_pending[mod.__name__] = {
+                "First": ("java.util.RandomAccess", "METHODS = {}"),
+                "Second": ("java.util.RandomAccess", "METHODS = {}"),
+            }
+            with self.assertRaises(KeyError):
+                _jpype._cache[mod.First]
+            self.assertIn(mod.First, _jpype._concrete)
+            self.assertEqual(list(_jpype._lazy_pending[mod.__name__]), ["Second"])
+            exec("class Second: pass\n", mod.__dict__)
+            with self.assertRaises(KeyError):
+                _jpype._cache[mod.Second]
+            self.assertIn(mod.Second, _jpype._concrete)
+            self.assertNotIn(mod.__name__, _jpype._lazy_pending)
+        finally:
+            _jpype._lazy_pending.pop(mod.__name__, None)
+            _jpype._concrete.pop(getattr(mod, "First", None), None)
+            _jpype._concrete.pop(getattr(mod, "Second", None), None)
+            if methods is missing:
+                _jpype._methods.pop(iface, None)
+            else:
+                _jpype._methods[iface] = methods
+            sys.modules.pop(mod.__name__, None)
+
     def testFailedRegistrationKeepsSiblings(self):
         # Two classes in one module registered lazily; the first names an
         # interface that does not exist.  Its error is raised, and the

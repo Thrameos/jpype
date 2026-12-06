@@ -55,11 +55,12 @@ JPackage = _jpackage.JPackage
 # _installer_register_class directly the first time a lazily-registered
 # type is actually seen, without needing a closure captured at init time.
 
-def _installer_register_class(pyModule, pyClass, javaInterface, methodsSource):
+def _installer_register_class(pyModule, pyClass, javaInterface, methodsSource, mod=None):
     ns: MutableMapping[str, object] = {}
     exec(str(methodsSource), ns)
     methods = ns["METHODS"]
-    mod = importlib.import_module(str(pyModule))
+    if mod is None:
+        mod = importlib.import_module(str(pyModule))
     pyType = getattr(mod, str(pyClass))
     iface = JClass(str(javaInterface))
     _jpype._concrete[pyType] = iface
