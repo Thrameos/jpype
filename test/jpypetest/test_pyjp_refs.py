@@ -17,6 +17,7 @@
 # *****************************************************************************
 """Error-path and reference-ownership checks for the C extension."""
 import sys
+import sysconfig
 
 import _jpype
 import jpype
@@ -90,6 +91,9 @@ class PyJPRefsTestCase(common.JPypeTestCase):
             with self.subTest(name):
                 self.assertEqual(unseen(getattr(_jpype, name)), expected)
 
+    @common.unittest.skipIf(sysconfig.get_config_var("Py_GIL_DISABLED"),
+                            "free-threaded builds count references to heap "
+                            "types per thread, which sys.getrefcount can't see")
     def testRecycledIntegersReleaseTheirType(self):
         # JByte/JShort/JInt/JLong recycle their blocks through a pool of
         # 4096; each instance must own one reference to its type, recycled
