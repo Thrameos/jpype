@@ -377,8 +377,11 @@ public class MainInterpreter implements Interpreter
     // 3. Compatibility check
     int[] version = Launcher.parseVersion(launcher.getJpypeVersion());
     int[] required = Launcher.parseVersion(NativeContext.VERSION);
-    if (version[0] < required[0] || (version[0] == required[0] && version[1] < required[1]))
-      throw new LinkageError("JPype version " + launcher.getJpypeVersion() + " is older than required " + NativeContext.VERSION);
+    // The native module and this jar call each other: their major.minor
+    // must match.
+    if (version[0] != required[0] || version[1] != required[1])
+      throw new LinkageError("JPype native module version " + launcher.getJpypeVersion()
+              + " does not match this jar's version " + NativeContext.VERSION + " (major.minor must match)");
 
     // 4. Load Native Binaries
     launcher.installNatives();

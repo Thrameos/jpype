@@ -387,6 +387,12 @@ class Launcher
       // Store every property found by the probe with the unique hash prefix
       for (String name : probed.stringPropertyNames())
         cacheProps.setProperty(key + "-" + name, probed.getProperty(name));
+      // And what the libraries were, so a reinstall is noticed.
+      for (String lib : new String[]
+      {
+        PYTHON_LIB, JPYPE_LIB
+      })
+        cacheProps.setProperty(key + "#" + lib, fileStamp(probed.getProperty(lib)));
 
       try (OutputStream os = Files.newOutputStream(propFile))
       {
@@ -395,6 +401,21 @@ class Launcher
     } catch (IOException ex)
     {
       LOGGER.log(Level.WARNING, "Could not save JPype cache: {0}", ex.getMessage());
+    }
+  }
+
+  // Size and modification time of a file, or "" if it is not there.
+  private static String fileStamp(String path)
+  {
+    if (path == null)
+      return "";
+    try
+    {
+      Path p = Paths.get(path);
+      return Files.size(p) + ":" + Files.getLastModifiedTime(p).toMillis();
+    } catch (IOException | RuntimeException ex)
+    {
+      return "";
     }
   }
 
@@ -423,18 +444,23 @@ class Launcher
         }
       }
 
-      // Final sanity check: do the cached libraries actually exist? Checking
-      // only python.lib was not enough -- jpype.lib can go stale on its own
-      // (e.g. `pip install --upgrade JPype1` in the same venv moves the
-      // native module to a new wheel-cache path) while python.lib still
-      // exists, leaving a cache hit that later fails with a much less
-      // informative UnsatisfiedLinkError out of installNatives().
+      // Final sanity check: are the cached libraries still the ones that
+      // were probed?  Either can go stale on its own: reinstalling JPype1
+      // may move the native module, or replace it at the same path with
+      // another version, which the cached version would not reflect.  A
+      // library that is gone, or whose size or time changed, re-probes.
       if (found)
       {
-        String pythonLib = probed.getProperty(PYTHON_LIB);
-        String jpypeLib = probed.getProperty(JPYPE_LIB);
-        return pythonLib != null && Files.exists(Paths.get(pythonLib))
-                && jpypeLib != null && Files.exists(Paths.get(jpypeLib));
+        for (String lib : new String[]
+        {
+          PYTHON_LIB, JPYPE_LIB
+        })
+        {
+          String path = probed.getProperty(lib);
+          if (path == null || !fileStamp(path).equals(allCache.getProperty(key + "#" + lib)))
+            return false;
+        }
+        return true;
       }
     } catch (IOException ex)
     {

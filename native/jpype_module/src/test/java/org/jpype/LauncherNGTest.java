@@ -235,28 +235,20 @@ public class LauncherNGTest
 
   /**
    * Runs the private resolveLibraries() with the given system properties,
-   * restoring them afterwards.
+   * restoring all system properties afterwards: resolving also sets the
+   * probed values (jpype.version, ...), which forked tests would inherit.
    */
   private static void resolveWith(Launcher launcher, String... props)
   {
-    java.util.Map<String, String> saved = new java.util.HashMap<>();
+    java.util.Properties saved = (java.util.Properties) System.getProperties().clone();
     for (int i = 0; i < props.length; i += 2)
-    {
-      saved.put(props[i], System.getProperty(props[i]));
       System.setProperty(props[i], props[i + 1]);
-    }
     try
     {
       invokePrivate(launcher, "resolveLibraries", new Class<?>[0]);
     } finally
     {
-      for (java.util.Map.Entry<String, String> e : saved.entrySet())
-      {
-        if (e.getValue() == null)
-          System.clearProperty(e.getKey());
-        else
-          System.setProperty(e.getKey(), e.getValue());
-      }
+      System.setProperties(saved);
     }
   }
 
@@ -289,6 +281,38 @@ public class LauncherNGTest
     resolveWith(new Launcher(), "python.executable", fake.toString(),
             "user.home", dir.toString(), "jpype.nocache", "true");
     assertFalse(Files.exists(dir.resolve(".jpype")), "jpype.nocache=true wrote a cache");
+  }
+
+  @Test(timeOut = 30000)
+  public void testCacheReprobesWhenLibraryChanges() throws Exception
+  {
+    if (File.pathSeparatorChar == ';')
+      throw new org.testng.SkipException("needs a POSIX shell");
+    // A cached probe is reused while the libraries it found are unchanged;
+    // replacing one at the same path (a reinstall) probes again.
+    Path dir = newTempDir();
+    Path pythonLib = Files.write(dir.resolve("libpython.so"), new byte[]{1});
+    Path jpypeLib = Files.write(dir.resolve("_jpype.so"), new byte[]{1});
+    Path count = dir.resolve("probes");
+    Path fake = dir.resolve("fake-python");
+    makeExecutable(fake, "#!/bin/sh\n"
+            + "echo x >> '" + count + "'\n"
+            + "echo jpype.version=1.0.0\n"
+            + "echo python.lib=" + pythonLib + "\n"
+            + "echo jpype.lib=" + jpypeLib + "\n");
+    String[] props =
+    {
+      "python.executable", fake.toString(), "user.home", dir.toString(),
+      "jpype.nocache", "false"
+    };
+    resolveWith(new Launcher(), props);
+    resolveWith(new Launcher(), props);
+    assertEquals(Files.readAllLines(count).size(), 1, "an unchanged cache was not used");
+    Files.write(jpypeLib, new byte[]{1, 2});
+    resolveWith(new Launcher(), props);
+    assertEquals(Files.readAllLines(count).size(), 2, "a changed library did not probe again");
+    resolveWith(new Launcher(), props);
+    assertEquals(Files.readAllLines(count).size(), 2);
   }
 
   //-- findLocalWheel -----------------------------------------------------

@@ -691,6 +691,28 @@ public class MainInterpreterCloseNGTest
     }
   }
 
+  private static final String CHILD_VERSION_MISMATCH = String.join("\n",
+          "import org.jpype.*;",
+          "public class Child {",
+          "  public static void main(String[] args) throws Exception {",
+          "    try { MainInterpreter.getInstance().start(); System.out.println(\"started\"); }",
+          "    catch (LinkageError ex) { System.out.println(\"refused: \" + ex.getMessage()); }",
+          "  }",
+          "}",
+          "");
+
+  @Test(timeOut = 120000)
+  public void testNativeVersionMustMatchMajorMinor() throws Exception
+  {
+    // A native module whose major.minor differs from the jar's, newer or
+    // older, is refused before Python starts.
+    for (String version : new String[]{"999.0.0", "0.1.0"})
+    {
+      String out = runChild(CHILD_VERSION_MISMATCH, "-Djpype.version=" + version);
+      assertTrue(out.contains("refused: JPype native module version " + version + " does not match"), out);
+    }
+  }
+
   private static final String CHILD_CONCURRENT_SUBS = String.join("\n",
           "import org.jpype.*;",
           "import java.util.*;",
@@ -857,13 +879,14 @@ public class MainInterpreterCloseNGTest
     cmd.add("--enable-native-access=org.jpype");
     cmd.add("--module-path=" + jar);
     cmd.add("--add-modules=org.jpype");
-    cmd.addAll(jvmArgs);
     for (Map.Entry<Object, Object> e : System.getProperties().entrySet())
     {
       String key = e.getKey().toString();
       if (key.startsWith("python.") || key.startsWith("jpype.") || key.startsWith("org.jpype."))
         cmd.add("-D" + key + "=" + e.getValue());
     }
+    // After the copied properties, so the test's own take precedence.
+    cmd.addAll(jvmArgs);
     cmd.add(child.toString());
     cmd.addAll(java.util.Arrays.asList(args));
     return new ProcessBuilder(cmd).redirectErrorStream(true).start();
