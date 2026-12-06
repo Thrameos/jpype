@@ -130,31 +130,39 @@ public class PyDictValuesNGTest extends PyTestHarness
     assertTrue(out.contains("2"));
   }
 
-  @Test(expectedExceptions = UnsupportedOperationException.class)
-  public void testRemoveAllUnsupported()
+  @Test
+  public void testRemoveAllRemovesMappings()
   {
-    PyDict dict = dictOf("a", 1);
+    PyDict dict = dictOf("a", 1, "b", 2);
     PyDictValues<?> values = new PyDictValues<>(dict);
 
-    values.removeAll(Arrays.asList(context.$int(1)));
+    assertTrue(values.removeAll(Arrays.asList(context.$int(1))));
+    assertEquals(dict.size(), 1);
+    assertFalse(dict.containsKey("a"));
   }
 
-  @Test(expectedExceptions = UnsupportedOperationException.class)
-  public void testRemoveUnsupported()
+  @Test
+  public void testRemoveRemovesMapping()
   {
-    PyDict dict = dictOf("a", 1);
+    PyDict dict = dictOf("a", 1, "b", 2);
     PyDictValues<?> values = new PyDictValues<>(dict);
 
-    values.remove(context.$int(1));
+    assertTrue(values.remove(context.$int(1)));
+    assertFalse(values.remove(context.$int(1)));
+    assertFalse(dict.containsKey("a"));
   }
 
-  @Test(expectedExceptions = UnsupportedOperationException.class)
-  public void testRetainAllUnsupported()
+  @Test
+  public void testRetainAllAndRemoveIf()
   {
-    PyDict dict = dictOf("a", 1);
+    PyDict dict = dictOf("a", 1, "b", 2, "c", 3);
     PyDictValues<?> values = new PyDictValues<>(dict);
 
-    values.retainAll(Arrays.asList(context.$int(1)));
+    assertTrue(values.retainAll(Arrays.asList(context.$int(1), context.$int(2))));
+    assertEquals(dict.size(), 2);
+    assertTrue(values.removeIf(v -> v.toString().equals("1")));
+    assertEquals(dict.size(), 1);
+    assertTrue(dict.containsKey("b"));
   }
 
   @Test

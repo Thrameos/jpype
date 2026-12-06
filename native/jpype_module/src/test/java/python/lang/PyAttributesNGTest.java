@@ -312,4 +312,15 @@ public class PyAttributesNGTest extends PyTestHarness
     assertFalse(attrs.containsKey(context.str("name")));
   }
 
+  @Test
+  public void testKeysAgreeWithContainsKey()
+  {
+    // An unset __slots__ entry is listed by dir() but is not an attribute.
+    context.exec("class _Slotted:\n    __slots__ = ('x',)\n_slotted = _Slotted()\n");
+    PyAttributes attrs = ((PyObject) context.eval("_slotted")).getAttributes();
+    for (PyObject k : attrs.keySet())
+      assertTrue(attrs.containsKey(k.toString()), k.toString());
+    assertFalse(attrs.containsKey("x"));
+    assertEquals(attrs.size(), attrs.keySet().size());
+  }
 }

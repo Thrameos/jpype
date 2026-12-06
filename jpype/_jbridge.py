@@ -173,6 +173,21 @@ def initialize():
         del x[k]
         return out
 
+    # java.util.Map's contract for a mapping that cannot change (a
+    # mappingproxy, a Mapping without __setitem__/__delitem__):
+    # UnsupportedOperationException, not the Python TypeError/AttributeError.
+    def _settable_map(x):
+        if isinstance(x, Mapping) and not hasattr(type(x), "__setitem__"):
+            raise _UnsupportedOperation("%s is immutable" % type(x).__name__)
+
+    def _deletable_map(x):
+        if isinstance(x, Mapping) and not hasattr(type(x), "__delitem__"):
+            raise _UnsupportedOperation("%s cannot remove items" % type(x).__name__)
+
+    def _mapping_clear(x):
+        _deletable_map(x)
+        x.clear()
+
     # Java's List contract for an int index: no counting from the end and
     # no clamping; out of range is IndexOutOfBoundsException.  Other keys
     # (slices from the PySubscript overloads) keep Python's meaning.
@@ -222,6 +237,7 @@ def initialize():
         return out
 
     def _setitem_from_object(x, key, value):
+        _settable_map(x)
         old = None
         try:
             old = x[key]
@@ -282,6 +298,7 @@ def initialize():
         return all(v in values for v in c)
 
     def _mapping_remove_all_keys(obj, collection):
+        _deletable_map(obj)
         removed = False
         for key in list(collection):
             if key in obj:
@@ -290,6 +307,7 @@ def initialize():
         return removed
 
     def _mapping_remove_all_values(obj, collection):
+        _deletable_map(obj)
         targets = _membership(collection)
         to_remove = [k for k, v in obj.items() if targets(v)]
         for k in to_remove:
@@ -297,6 +315,7 @@ def initialize():
         return bool(to_remove)
 
     def _mapping_remove_value(obj, value):
+        _deletable_map(obj)
         # Collection.remove takes out one entry, not every one equal.
         for k, v in obj.items():
             if v == value:
@@ -305,6 +324,7 @@ def initialize():
         return False
 
     def _mapping_retain_all_keys(obj, collection):
+        _deletable_map(obj)
         keep = _membership(collection)
         to_remove = [k for k in list(obj.keys()) if not keep(k)]
         for k in to_remove:
@@ -312,6 +332,7 @@ def initialize():
         return bool(to_remove)
 
     def _mapping_retain_all_values(obj, collection):
+        _deletable_map(obj)
         keep = _membership(collection)
         to_remove = [k for k, v in obj.items() if not keep(v)]
         for k in to_remove:
@@ -359,7 +380,7 @@ def initialize():
         "keys": lambda x: x.keys(),
         "len": len,
         "list": list,
-        "mappingClear": lambda x: x.clear(),
+        "mappingClear": _mapping_clear,
         "mappingContainsAllValues": _mapping_contains_all_values,
         "mappingContainsValue": lambda x,v: v in x.values(),
         "mappingRemoveAllKeys": _mapping_remove_all_keys,
@@ -961,6 +982,7 @@ def initialize():
     # cross the bridge under the same name (there is no overload-aware name
     # mangling on the Java side), so dispatch on arity here.
     def _dict_remove(x, k, *value):
+        _deletable_map(x)
         if value:
             return _dict_remove_key_value(x, k, value[0])
         # Map.remove returns null for a missing key.
@@ -969,6 +991,7 @@ def initialize():
         return _delitem_return(x, k)
 
     def _putall(x, m):
+        _settable_map(x)
         # A Java Map, or a Python mapping (a PyDict arrives as its dict).
         pairs = m.entrySet() if hasattr(m, "entrySet") else m.items()
         for p,v in pairs:

@@ -43,17 +43,30 @@ public class Encoder
     try
     {
       oos.writeObject(obj);
-    } catch (IOException ex)
+    } catch (IOException | RuntimeException | Error ex)
     {
-      // The stream wrote a record of the failure, which the reader would
-      // raise for every later object, and forgot the objects written so
-      // far.  Drop what this call wrote; the reset marker that goes out
-      // with the next object makes the reader forget them too.
-      oos.flush();
+      // An IOException leaves a record of the failure, which the reader
+      // would raise for every later object; any failure leaves part of an
+      // object, and handles the reader never saw.  Drop what this call
+      // wrote, and send a reset marker with the next object so both sides
+      // forget the handles.
+      try
+      {
+        oos.flush();
+      } catch (IOException | RuntimeException flushFailed)
+      {
+        ex.addSuppressed(flushFailed);
+      }
       byte[] kept = Arrays.copyOf(baos.toByteArray(), start);
       baos.reset();
       baos.write(kept);
-      oos.reset();
+      try
+      {
+        oos.reset();
+      } catch (IOException | RuntimeException resetFailed)
+      {
+        ex.addSuppressed(resetFailed);
+      }
       throw ex;
     }
     oos.flush();

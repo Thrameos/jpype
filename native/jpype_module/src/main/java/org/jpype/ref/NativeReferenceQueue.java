@@ -123,13 +123,13 @@ public final class NativeReferenceQueue extends ReferenceQueue<Object>
     {
       return;
     }
-    if (isStopped)
+    // The set refuses the reference once stop() has flushed it, so a
+    // reference registered while stopping is released here, not left in a
+    // set nobody drains.
+    if (isStopped
+            || !hostReferences.add(new NativeReference(this, javaObject, host, cleanup)))
     {
       NativeReference.removeHostReference(address, host, cleanup);
-    } else
-    {
-      NativeReference ref = new NativeReference(this, javaObject, host, cleanup);
-      hostReferences.add(ref);
     }
   }
 
@@ -142,6 +142,7 @@ public final class NativeReferenceQueue extends ReferenceQueue<Object>
    */
   public void start()
   {
+    hostReferences.open();
     isStopped = false;
     workerRunning = true;
     queueThread = new Thread(new Worker(), "Python Reference Queue");

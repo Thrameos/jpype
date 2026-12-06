@@ -353,6 +353,40 @@ class StartJVMCase(unittest.TestCase):
             jpype._core._findSupport = original
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
+    def testUnsupportedClassVersionMainInterpreter(self):
+        """The same message when the first class JPype loads from the
+        support jar, org.jpype.MainInterpreter, is the one that fails."""
+        import zipfile
+        import tempfile
+        import shutil
+
+        support_lib = Path(jpype.__file__).resolve(
+        ).parent.parent / "org.jpype.jar"
+        entry = "org/jpype/MainInterpreter.class"
+        tmp_dir = tempfile.mkdtemp()
+        original = jpype._core._findSupport
+        try:
+            shadow_jar = os.path.join(tmp_dir, "org.jpype.jar")
+            with zipfile.ZipFile(support_lib, 'r') as zin, \
+                    zipfile.ZipFile(shadow_jar, 'w') as zout:
+                for item in zin.infolist():
+                    data = zin.read(item.filename)
+                    if item.filename == entry:
+                        data = bytearray(data)
+                        data[6] = 0xFF
+                        data[7] = 0xFF
+                        data = bytes(data)
+                    zout.writestr(item, data)
+
+            jpype._core._findSupport = lambda: (shadow_jar, None)
+            with self.assertRaisesRegex(
+                    RuntimeError, r"is older than required Java version \d+") as cm:
+                jpype.startJVM(convertStrings=False)
+            self.assertIn("UnsupportedClassVersion", str(cm.exception.__cause__))
+        finally:
+            jpype._core._findSupport = original
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
     @common.requireAscii
     def testOldStyleASCIIPathWithSystemClassLoader(self):
         jpype.startJVM(

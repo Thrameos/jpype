@@ -58,6 +58,8 @@ public class ReferenceSet
    * The total number of active references in the set.
    */
   private int items;
+  // Set by flush(): later references are refused, for the caller to release.
+  private boolean closed;
 
   /**
    * Constructs a new {@code JPypeReferenceSet}.
@@ -89,12 +91,20 @@ public class ReferenceSet
    * mechanism.</p>
    *
    * @param ref The {@link NativeReference} to add to the set.
+   * @return false if the set was flushed, in which case the caller still
+   * owns the reference and must release it.
    */
-  synchronized void add(NativeReference ref)
+  synchronized boolean add(NativeReference ref)
   {
     if (ref.cleanup == 0)
     {
-      return;
+      return true;
+    }
+    if (closed)
+    {
+      // Not tracked: the worker must not release it as well.
+      ref.cleanup = 0;
+      return false;
     }
 
     this.items++;
@@ -113,10 +123,19 @@ public class ReferenceSet
         if (pool.tail < SIZE)
         {
           current = pool;
-          return;
+          return true;
         }
       }
     }
+    return true;
+  }
+
+  /**
+   * Accepts references again after a {@link #flush()}.
+   */
+  synchronized void open()
+  {
+    closed = false;
   }
 
   /**
@@ -152,25 +171,48 @@ public class ReferenceSet
    * references that are still being held. It ensures proper cleanup of Python
    * resources.</p>
    */
-  synchronized void flush()
+  void flush()
   {
-    for (Pool pool : pools)
+    // Taken under the lock and released outside it: releasing takes the
+    // GIL, and a Python thread holding the GIL may be waiting in add().
+    // Once flushed the set refuses new references, so none is left behind.
+    long[] hosts;
+    long[] cleanups;
+    int n = 0;
+    synchronized (this)
     {
-      for (int i = 0; i < pool.tail; ++i)
+      closed = true;
+      hosts = new long[items];
+      cleanups = new long[items];
+      for (Pool pool : pools)
       {
-        NativeReference ref = pool.entries[i];
-        long hostRef = ref.hostReference;
-        long cleanup = ref.cleanup;
-
-        // Sanity check to prevent calling cleanup on a null pointer
-        if (cleanup == 0)
+        for (int i = 0; i < pool.tail; ++i)
         {
-          continue;
+          NativeReference ref = pool.entries[i];
+          long cleanup = ref.cleanup;
+          // Sanity check to prevent calling cleanup on a null pointer
+          if (cleanup == 0)
+          {
+            continue;
+          }
+          ref.cleanup = 0;
+          ref.pool = -1;
+          if (n == hosts.length)
+          {
+            hosts = java.util.Arrays.copyOf(hosts, n * 2 + 1);
+            cleanups = java.util.Arrays.copyOf(cleanups, n * 2 + 1);
+          }
+          hosts[n] = ref.hostReference;
+          cleanups[n] = cleanup;
+          n++;
         }
-        ref.cleanup = 0;
-        NativeReference.removeHostReference(address, hostRef, cleanup);
+        pool.tail = 0;
       }
-      pool.tail = 0;
+      items = 0;
+    }
+    for (int i = 0; i < n; ++i)
+    {
+      NativeReference.removeHostReference(address, hosts[i], cleanups[i]);
     }
   }
 

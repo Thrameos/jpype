@@ -943,3 +943,24 @@ class OverloadCacheHintsTestCase(common.JPypeTestCase):
             return JString('S')
         sb.append(Foo())
         self.assertEqual(sb.toString(), 'OS')
+
+
+class OverloadCacheTypeChangeTestCase(common.JPypeTestCase):
+
+    def testTypeGainsIndex(self):
+        # A class changed after a call resolves as a fresh class would.
+        Math = JClass('java.lang.Math')
+
+        class A:
+            def __float__(self):
+                return -5.0
+        self.assertEqual(repr(Math.abs(A())), '5.0')
+        A.__index__ = lambda self: -5
+
+        class B:
+            def __float__(self):
+                return -5.0
+
+            def __index__(self):
+                return -5
+        self.assertEqual(repr(Math.abs(A())), repr(Math.abs(B())))

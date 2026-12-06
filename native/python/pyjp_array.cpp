@@ -281,7 +281,9 @@ static int PyJPArray_init(PyObject *self, PyObject *args, PyObject *kwargs)
 					// PySequence_Check path below, which raises the
 					// appropriate TypeError for genuinely unconvertible
 					// elements -- same outcome as if this fast path had
-					// never been attempted.
+					// never been attempted.  getConverter sets the Python
+					// error before it throws; clear it with the decline.
+					PyErr_Clear();
 					fast = nullptr;
 				}
 			}

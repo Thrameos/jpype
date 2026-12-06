@@ -212,3 +212,35 @@ class PickleAfterFailureTestCase(common.JPypeTestCase):
         buf.seek(0)
         out = JUnpickler(buf).load()
         self.assertEqual(out.size(), 0)
+
+    def testDumpAfterRuntimeException(self):
+        # A writeObject that throws an unchecked exception leaves nothing
+        # behind either.
+        import pathlib
+        import tempfile
+        compiler = common.systemJavaCompiler(self)
+        with tempfile.TemporaryDirectory() as d:
+            src = pathlib.Path(d) / "badpickle" / "Bad.java"
+            src.parent.mkdir()
+            src.write_text("package badpickle;\n"
+                           "public class Bad implements java.io.Serializable {\n"
+                           "  private void writeObject(java.io.ObjectOutputStream o)"
+                           " throws java.io.IOException {\n"
+                           "    throw new IllegalStateException(\"no\");\n"
+                           "  }\n"
+                           "}\n")
+            out = pathlib.Path(d) / "classes"
+            out.mkdir()
+            rc = compiler.run(None, None, None, jpype.JArray(jpype.JString)(
+                [str(src), "-d", str(out)]))
+            self.assertEqual(rc, 0)
+            jpype.addClassPath(out.absolute())
+            Bad = jpype.JClass("badpickle.Bad")
+            buf = io.BytesIO()
+            p = JPickler(buf)
+            with self.assertRaises(Exception):
+                p.dump(Bad())
+            p.dump(java.util.ArrayList())
+            buf.seek(0)
+            self.assertEqual(JUnpickler(buf).load().size(), 0)
+

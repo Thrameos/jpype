@@ -44,9 +44,10 @@ static bool isSubclassOf(PyTypeObject *type, PyObject *abc)
 
 static void interrogate(PyJPModuleState* st, JPPyObject& interfaces, PyTypeObject *type)
 {
-	// Buffer appears in 3.12 so will probe dunder instead
 	bool is_callable = (type->tp_call != nullptr);
-	bool is_buffer = (type->tp_as_buffer != nullptr);
+	// Every heap type has a tp_as_buffer struct; the slot says whether the
+	// type exports a buffer (a class with __buffer__ fills it on 3.12+).
+	bool is_buffer = (type->tp_as_buffer != nullptr && type->tp_as_buffer->bf_getbuffer != nullptr);
 
 	bool as_float = (type->tp_as_number != nullptr) && (type->tp_as_number->nb_float != nullptr);
 	bool as_int = (type->tp_as_number != nullptr) && (type->tp_as_number->nb_int != nullptr);

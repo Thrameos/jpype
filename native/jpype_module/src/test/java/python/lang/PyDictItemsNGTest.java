@@ -171,25 +171,35 @@ public class PyDictItemsNGTest extends PyTestHarness
     assertFalse(items.containsAll(toCheck));
   }
 
-  @Test(expectedExceptions = UnsupportedOperationException.class)
-  public void testRemoveUnsupported()
+  @Test
+  public void testRemoveRemovesMapping()
   {
-    PyDictItems items = new PyDictItems(dictOf("a", 1));
-    items.remove(new AbstractMap.SimpleEntry<>(context.str("a"), context.$int(1)));
+    PyDict dict = dictOf("a", 1, "b", 2);
+    PyDictItems items = new PyDictItems(dict);
+    assertTrue(items.remove(new AbstractMap.SimpleEntry<>(context.str("a"), context.$int(1))));
+    // An entry whose value differs is not in the set.
+    assertFalse(items.remove(new AbstractMap.SimpleEntry<>(context.str("b"), context.$int(9))));
+    assertEquals(dict.size(), 1);
   }
 
-  @Test(expectedExceptions = UnsupportedOperationException.class)
-  public void testRemoveAllUnsupported()
+  @Test
+  public void testRemoveAllEmpty()
   {
     PyDictItems items = new PyDictItems(dictOf("a", 1));
-    items.removeAll(java.util.Collections.emptyList());
+    assertFalse(items.removeAll(java.util.Collections.emptyList()));
   }
 
-  @Test(expectedExceptions = UnsupportedOperationException.class)
-  public void testRetainAllUnsupported()
+  @Test
+  public void testRetainAllAndRemoveIf()
   {
-    PyDictItems items = new PyDictItems(dictOf("a", 1));
-    items.retainAll(java.util.Collections.emptyList());
+    PyDict dict = dictOf("a", 1, "b", 2, "c", 3);
+    PyDictItems items = new PyDictItems(dict);
+    assertTrue(items.retainAll(java.util.Arrays.asList(
+            new AbstractMap.SimpleEntry<>(context.str("a"), context.$int(1)),
+            new AbstractMap.SimpleEntry<>(context.str("b"), context.$int(2)))));
+    assertEquals(dict.size(), 2);
+    assertTrue(items.removeIf(e -> e.getKey().toString().equals("a")));
+    assertEquals(dict.size(), 1);
   }
 
   @Test

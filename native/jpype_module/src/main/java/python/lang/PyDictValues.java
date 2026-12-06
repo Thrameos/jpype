@@ -19,6 +19,8 @@ import java.util.AbstractCollection;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Iterator;
+import java.util.Map;
+import java.util.function.Function;
 import org.jpype.Backend;
 
 /**
@@ -35,9 +37,10 @@ import org.jpype.Backend;
  * <ul>
  * <li>This class is backed by a Python dictionary ({@code PyDict}) and
  * interacts with the Python interpreter's backend.</li>
- * <li>Some operations, such as {@code add}, {@code remove}, {@code removeAll},
- * and {@code retainAll}, are unsupported because Python's {@code dict.values()}
- * view does not allow direct modification of values.</li>
+ * <li>{@code add} and {@code addAll} are unsupported, as for any
+ * {@code Map.values()}. Removal ({@code remove}, {@code removeAll},
+ * {@code retainAll}, {@code Iterator.remove}) removes the mapping from the
+ * dictionary.</li>
  * </ul>
  *
  * <p>
@@ -170,43 +173,31 @@ public class PyDictValues<T extends PyObject> extends AbstractCollection<T> impl
   @Override
   public Iterator<T> iterator()
   {
-    return builtin.<T>iter(values).iterator();
+    // A copy of the items, so remove() can delete the value's key.
+    PyIter<PyTuple> iter = builtin.<PyTuple>iter(builtin.backend.items(dict));
+    Iterator<Map.Entry<PyObject, PyObject>> entries = new PyDictItemsIterator<>(iter, dict::put);
+    @SuppressWarnings("unchecked")
+    Function<Map.Entry<PyObject, PyObject>, T> value = e -> (T) e.getValue();
+    return new PySnapshotIterator<>(entries, value, e -> dict.remove(e.getKey()));
   }
 
-  /**
-   * Unsupported operation. Python's {@code dict.values()} does not support
-   * removing values directly.
-   *
-   * @throws UnsupportedOperationException Always thrown.
-   */
+  // Compared in Python, as for the keys.
   @Override
   public boolean remove(Object o)
   {
-    throw new UnsupportedOperationException("PyDict values does not support item removal");
+    return builtin.backend.mappingRemoveValue(dict, o);
   }
 
-  /**
-   * Unsupported operation. Python's {@code dict.values()} does not support
-   * removing values directly.
-   *
-   * @throws UnsupportedOperationException Always thrown.
-   */
   @Override
   public boolean removeAll(Collection<?> c)
   {
-    throw new UnsupportedOperationException("PyDict values does not support item removal");
+    return builtin.backend.mappingRemoveAllValue(dict, c);
   }
 
-  /**
-   * Unsupported operation. Python's {@code dict.values()} does not support
-   * modifying values directly.
-   *
-   * @throws UnsupportedOperationException Always thrown.
-   */
   @Override
   public boolean retainAll(Collection<?> c)
   {
-    throw new UnsupportedOperationException("PyDict values does not support item removal");
+    return builtin.backend.mappingRetainAllValue(dict, c);
   }
 
   /**

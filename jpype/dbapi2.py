@@ -478,16 +478,18 @@ def connect(dsn, *, driver=None, driver_args=None,
             info.setProperty(k, v)
         connection = DM.getConnection(dsn, info)
 
-    # User supplied nothing
+    # Otherwise the kwargs are the properties
     elif driver_args is None:
-        connection = DM.getConnection(dsn)
+        if kwargs:
+            info = Properties()
+            for k, v in kwargs.items():
+                info.setProperty(k, v)
+            connection = DM.getConnection(dsn, info)
+        else:
+            connection = DM.getConnection(dsn)
 
-    # Otherwise use the kwargs
     else:
-        info = Properties()
-        for k, v in kwargs.items():
-            info.setProperty(k, v)
-        connection = DM.getConnection(None, info)
+        raise TypeError("driver_args must be a mapping or java.util.Properties")
 
     return Connection(connection, adapters, converters, setters, getters)
 
@@ -903,7 +905,7 @@ class Cursor(object):
                     row.append(converter(value))
                 else:
                     # find the column converter by type
-                    converter = cx._converters.get(type(value), _nop)
+                    converter = converters.get(type(value), _nop)
                     row.append(converter(value))
             return row
         except TypeError as ex:
@@ -1089,6 +1091,9 @@ class Cursor(object):
                     if len(types) != count:
                         raise ProgrammingError(
                             "expected '%d' types, got '%d'" % (count, len(types)))
+                    # A copy: the caller's sequence (perhaps a tuple) is
+                    # not written.
+                    types = list(types)
             for i in range(count):
                 # Lookup the JDBC Type
                 p = parameters[i]
@@ -1169,7 +1174,9 @@ class Cursor(object):
            This cursor.
         """
         self._last = None
-        self._parameterTypes = types
+        # A copy: setters found for None entries are filled in, and the
+        # caller's sequence (perhaps a tuple) is not written.
+        self._parameterTypes = list(types) if types is not None else None
         self._validate()
         self._finish()
         if parameters is None:
@@ -1229,7 +1236,9 @@ class Cursor(object):
            This cursor.
         """
         self._last = None
-        self._parameterTypes = types
+        # A copy: setters found for None entries are filled in, and the
+        # caller's sequence (perhaps a tuple) is not written.
+        self._parameterTypes = list(types) if types is not None else None
         self._validate()
         if seq_of_parameters is None:
             seq_of_parameters = ()

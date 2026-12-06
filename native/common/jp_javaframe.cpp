@@ -1236,9 +1236,26 @@ string JPJavaFrame::describeThrowable(jthrowable th)
 	// method ids are unset if this runs during early startup.
 	JPContext* context = getContext();
 	string out;
-	if (context->m_Object_ToStringID != nullptr)
+	jmethodID toStringID = context->m_Object_ToStringID;
+	if (toStringID == nullptr && !m_Env->ExceptionCheck())
 	{
-		auto str = (jstring) m_Env->CallObjectMethodA(th, context->m_Object_ToStringID, nullptr);
+		// Early startup (the first class loaded from the support jar can
+		// fail): find it here, so the cause is not lost.
+		jclass objectClass = m_Env->FindClass("java/lang/Object");
+		if (objectClass != nullptr)
+		{
+			toStringID = m_Env->GetMethodID(objectClass, "toString", "()Ljava/lang/String;");
+			m_Env->DeleteLocalRef(objectClass);
+		}
+		if (m_Env->ExceptionCheck())
+		{
+			m_Env->ExceptionClear();
+			toStringID = nullptr;
+		}
+	}
+	if (toStringID != nullptr)
+	{
+		auto str = (jstring) m_Env->CallObjectMethodA(th, toStringID, nullptr);
 		if (m_Env->ExceptionCheck())
 			m_Env->ExceptionClear();
 		else if (str == nullptr)

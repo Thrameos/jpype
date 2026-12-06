@@ -377,7 +377,8 @@ JPPyObject JPClass::convertToPythonObject(JPJavaFrame& frame, jvalue value, bool
 
 	// A Java object Python passed to Java as a PyObject comes back as
 	// itself, so it is found and compared as the object it is.
-	if (cls == context->m_PyJavaObjectType && cls != nullptr)
+	// A typed null (a cast of None) stays one.
+	if (cls == context->m_PyJavaObjectType && cls != nullptr && value.l != nullptr)
 	{
 		jvalue inner;
 		inner.l = frame.CallObjectMethodA(value.l, context->m_PyJavaObject_get, nullptr);
@@ -494,24 +495,6 @@ void JPClass::clearConversionCache()
 	m_ConversionCache.clear();
 }
 
-// The type's version tag, which CPython changes whenever the type is
-// modified and never gives two types; 0 when it has none, which is not
-// cached (a cached result would outlive a change to the type, or pass to
-// another type later allocated at the same address).
-static uint32_t typeVersionTag(PyTypeObject *type)
-{
-	if (!PyType_HasFeature(type, Py_TPFLAGS_VALID_VERSION_TAG))
-	{
-#if PY_VERSION_HEX >= 0x030C0000
-		if (!PyUnstable_Type_AssignVersionTag(type))
-			return 0;
-#else
-		return 0;
-#endif
-	}
-	return type->tp_version_tag;
-}
-
 JPMatch::Type JPClass::findJavaConversion(JPMatch &match)
 {
 	JP_TRACE_IN("JPClass::findJavaConversion");
@@ -523,7 +506,7 @@ JPMatch::Type JPClass::findJavaConversion(JPMatch &match)
 	}
 
 	auto *type = Py_TYPE(match.object);
-	uint32_t tag = typeVersionTag(type);
+	uint32_t tag = JPPyTypeVersionTag(type);
 	JPConversion *cachedConversion;
 	JPMatch::Type cachedType;
 	if (tag != 0 && m_ConversionCache.lookup(type, tag, cachedConversion, cachedType))
@@ -540,7 +523,7 @@ JPMatch::Type JPClass::findJavaConversion(JPMatch &match)
 	match.cacheable = true;
 	JPMatch::Type result = findJavaConversionImpl(match);
 	// Read again: the search may run code that changes the type.
-	tag = typeVersionTag(type);
+	tag = JPPyTypeVersionTag(type);
 	if (match.cacheable && tag != 0)
 		m_ConversionCache.store(type, tag, match.conversion, result);
 	return result;

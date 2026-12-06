@@ -83,6 +83,25 @@ public class JPypeScriptEngine extends AbstractScriptEngine implements Invocable
   private final JPypeScriptEngineFactory factory;
   private final Script scope;
 
+  // A value writeBack() converted for Java, and the Python object it came
+  // from.  While the binding still holds exactly that value, the original
+  // goes back to Python, so the conversion is not a round trip (a bool
+  // stays a bool, an int stays an int).
+  private static final class Written
+  {
+    final Bindings target;
+    final Object value;
+    final PyObject original;
+
+    Written(Bindings target, Object value, PyObject original)
+    {
+      this.target = target;
+      this.value = value;
+      this.original = original;
+    }
+  }
+  private final Map<String, Written> written = new java.util.HashMap<>();
+
   JPypeScriptEngine(JPypeScriptEngineFactory factory)
   {
     this.factory = factory;
@@ -124,6 +143,20 @@ public class JPypeScriptEngine extends AbstractScriptEngine implements Invocable
     Bindings globalScope = context.getBindings(ScriptContext.GLOBAL_SCOPE);
 
     PyDict globals = scope.globals();
+    // One namespace serves every context: names the current bindings do not
+    // hold (removed, or from another context's bindings) are not visible.
+    java.util.List<PyObject> stale = new java.util.ArrayList<>();
+    for (PyObject name : globals.keySet())
+    {
+      String key = name.toString();
+      if ("__builtins__".equals(key))
+        continue;
+      if ((engineScope == null || !engineScope.containsKey(key))
+              && (globalScope == null || !globalScope.containsKey(key)))
+        stale.add(name);
+    }
+    for (PyObject name : stale)
+      globals.remove(name);
     pushBindings(globals, globalScope);
     // Names only the global scope supplies, with the values given to the
     // script: written back only if the script changes them, so a later
@@ -155,7 +188,7 @@ public class JPypeScriptEngine extends AbstractScriptEngine implements Invocable
         scope.exec(script);
         result = null;
       }
-      writeBack(globals, engineScope, fromGlobal);
+      writeBack(globals, engineScope, fromGlobal, written);
       return result;
     } catch (PyBaseException ex)
     {
@@ -197,7 +230,19 @@ public class JPypeScriptEngine extends AbstractScriptEngine implements Invocable
     if (value instanceof PyFloat)
       return ((PyFloat) value).toNumber();
     if (value instanceof PyInt)
-      return ((PyInt) value).toNumber();
+    {
+      // A bool is an int to the bridge.
+      if ("bool".equals(value.getType().getName()))
+        return ((PyInt) value).toBoolean();
+      try
+      {
+        return ((PyInt) value).toNumber();
+      } catch (RuntimeException tooBig)
+      {
+        // Does not fit a long: it stays a Python int.
+        return value;
+      }
+    }
     if (value instanceof PyString)
       return value.toString();
     if (value instanceof PyJavaObject)
@@ -205,12 +250,19 @@ public class JPypeScriptEngine extends AbstractScriptEngine implements Invocable
     return value;
   }
 
-  private static void pushBindings(PyDict globals, Bindings bindings)
+  private void pushBindings(PyDict globals, Bindings bindings)
   {
     if (bindings == null)
       return;
     for (Map.Entry<String, Object> entry : bindings.entrySet())
-      globals.putAny(entry.getKey(), entry.getValue());
+    {
+      Object value = entry.getValue();
+      Written w = written.get(entry.getKey());
+      if (w != null && w.target == bindings && w.value == value)
+        globals.putAny(entry.getKey(), w.original);
+      else
+        globals.putAny(entry.getKey(), value);
+    }
   }
 
   @Override
@@ -317,7 +369,8 @@ public class JPypeScriptEngine extends AbstractScriptEngine implements Invocable
     return namespace.builtin().getBackend().isSame(a, b);
   }
 
-  private static void writeBack(PyDict namespace, Bindings target, Map<String, PyObject> fromGlobal)
+  private static void writeBack(PyDict namespace, Bindings target, Map<String, PyObject> fromGlobal,
+          Map<String, Written> written)
   {
     if (target == null)
       return;
@@ -331,7 +384,9 @@ public class JPypeScriptEngine extends AbstractScriptEngine implements Invocable
         if (sameValue(namespace, fromGlobal.get(key), entry.getValue()))
           continue;
       }
-      target.put(key, toNative(entry.getValue()));
+      Object value = toNative(entry.getValue());
+      target.put(key, value);
+      written.put(key, new Written(target, value, entry.getValue()));
     }
   }
 

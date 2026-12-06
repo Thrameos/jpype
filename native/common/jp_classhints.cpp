@@ -113,6 +113,7 @@ JPMethodMatch::JPMethodMatch(JPJavaFrame &frame, JPPyObjectVector& args, bool ca
 	  m_Offset(0), m_Skip(0)
 {
 	m_Hash = callInstance ? 0 : 1000;
+	bool uncacheable = false;
 	for (size_t i = 0; i < args.size(); ++i)
 	{
 		PyObject *arg = args[i];
@@ -127,6 +128,12 @@ JPMethodMatch::JPMethodMatch(JPJavaFrame &frame, JPPyObjectVector& args, bool ca
 		m_Hash *= 0x10523C01;
 		PyTypeObject* type = Py_TYPE(arg);
 		m_Hash += (jlong)type;
+		// The version tag changes when the type is modified, and differs
+		// for a later type at the same address.
+		uint32_t tag = JPPyTypeVersionTag(type);
+		if (tag == 0)
+			uncacheable = true;
+		m_Hash ^= (jlong) tag * 0x9E3779B1;
 
 		// Specialized fast-check for functional types
 		if (type == &PyFunction_Type)
@@ -161,6 +168,9 @@ JPMethodMatch::JPMethodMatch(JPJavaFrame &frame, JPPyObjectVector& args, bool ca
 			}
 		}
 	}
+	// -1 is never cached.
+	if (uncacheable)
+		m_Hash = -1;
 }
 
 JPConversion::~JPConversion() = default;
@@ -1114,6 +1124,10 @@ static bool matchRaggedNode(PyObject *node, int remainingDepth, char typeCode, j
 	else
 	{
 		if (!PySequence_Check(node) || JPPyString::check(node))
+			return false;
+		// A Java array (or a typed null) is passed as itself, by reference,
+		// not copied into a new row.
+		if (PyJPValue_getJPClass(node) != nullptr)
 			return false;
 		JPPySequence seq = JPPySequence::use(node);
 		length = seq.size();

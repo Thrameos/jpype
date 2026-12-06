@@ -1455,3 +1455,36 @@ class ThreadingTestCase(common.JPypeTestCase):
             cu.execute("create table test(name VARCHAR(10))")
             cu.execute("insert into test(name) values('a')")
             self._testThread(cu, cu.callproc, ("lower", ["FOO"]), dbapi2.ProgrammingError)
+
+
+class ConnectArgumentsTestCase(common.JPypeTestCase):
+
+    def setUp(self):
+        common.JPypeTestCase.setUp(self)
+        if common.fast:
+            raise common.unittest.SkipTest("fast")
+
+    def testKeywordProperties(self):
+        # With no driver_args, the keyword arguments are the properties.
+        with dbapi2.connect("jdbc:h2:mem:kwprops", user="BOB", password="pw") as cx:
+            self.assertEqual(cx.connection.getMetaData().getUserName(), "BOB")
+
+    def testBadDriverArgs(self):
+        with self.assertRaises(TypeError):
+            dbapi2.connect("jdbc:h2:mem:badargs", driver_args=1)
+
+    def testFetchConvertersMapping(self):
+        with dbapi2.connect(db_name) as cx, cx.cursor() as cur:
+            cur.execute("select 'abc'")
+            row = cur.fetchone(converters={java.lang.String: lambda s: 'converted'})
+            self.assertEqual(row[0], 'converted')
+
+    def testTypesNotWritten(self):
+        # The caller's types are not written into: a tuple works, a list
+        # is left as it was.
+        with dbapi2.connect(db_name) as cx, cx.cursor() as cur:
+            cur.execute("select ?", [1], types=(None,))
+            self.assertEqual(cur.fetchone()[0], 1)
+            t = [None]
+            cur.execute("select ?", [2], types=t)
+            self.assertEqual(t, [None])

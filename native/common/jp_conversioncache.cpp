@@ -79,3 +79,21 @@ void JPConversionCache::clear()
 	for (auto & s : m_Slots)
 		s.store(empty, std::memory_order_relaxed);
 }
+
+// The type's version tag, which CPython changes whenever the type is
+// modified and never gives two types; 0 when it has none, which is not
+// cached (a cached result would outlive a change to the type, or pass to
+// another type later allocated at the same address).
+uint32_t JPPyTypeVersionTag(PyTypeObject *type)
+{
+	if (!PyType_HasFeature(type, Py_TPFLAGS_VALID_VERSION_TAG))
+	{
+#if PY_VERSION_HEX >= 0x030C0000
+		if (!PyUnstable_Type_AssignVersionTag(type))
+			return 0;
+#else
+		return 0;
+#endif
+	}
+	return type->tp_version_tag;
+}

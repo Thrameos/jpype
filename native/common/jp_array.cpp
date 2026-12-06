@@ -14,6 +14,7 @@
    See NOTICE file for details.
  *****************************************************************************/
 #include <cctype>
+#include <cstring>
 #include "jpype.h"
 #include "pyjp.h"
 #include "jp_array.h"
@@ -471,6 +472,34 @@ static jarray sliceRows(JPJavaFrame& frame, JPArrayClass* cls, jarray arr,
 	return rows;
 }
 
+// pullTo copies bytes, so the destination must hold the array's own type:
+// the same format in native order, or an integer of the same width that
+// differs only in sign (the bits a Java cast gives, e.g. byte[] into uint8).
+static void checkPullFormat(JPPrimitiveType *pcls, Py_buffer &view)
+{
+	const char *format = view.format != nullptr ? view.format : "B";
+	char code[2] = {(char) tolower(pcls->getTypeCode()), 0};
+	jconverter converter = nullptr;
+	try
+	{
+		converter = getConverter(format, (int) view.itemsize, code);
+	} catch (JPPythonError&)
+	{
+		PyErr_Clear();
+	}
+	if (converter != nullptr
+			&& classifyRawTransfer(converter, pcls, format, (int) view.itemsize, code) == RAW_NATIVE)
+		return;
+	unsigned int x = 1;
+	bool little = *((char*) &x) == 1;
+	char f = format[0];
+	if (f == '@' || f == '=' || (f == '<' && little) || ((f == '>' || f == '!') && !little))
+		f = format[1];
+	if (f != 0 && strchr("bBhHiIlLqQ", f) != nullptr && strchr("bscij", code[0]) != nullptr)
+		return;
+	JP_RAISE(PyExc_TypeError, "pullTo requires a destination of the array's element type");
+}
+
 void JPArray::pullTo(PyObject* dest)
 {
 	JP_TRACE_IN("JPArray::pullTo");
@@ -494,6 +523,7 @@ void JPArray::pullTo(PyObject* dest)
 			JP_RAISE(PyExc_ValueError, "mismatched size");
 		if (view.itemsize != pcls->getItemSize())
 			JP_RAISE(PyExc_TypeError, "mismatched item size");
+		checkPullFormat(pcls, view);
 
 		jarray arr = getJava(frame);
 		if (m_Slice)
@@ -514,6 +544,7 @@ void JPArray::pullTo(PyObject* dest)
 		JP_RAISE(PyExc_ValueError, "mismatched size");
 	if (view.itemsize != compType->getItemSize())
 		JP_RAISE(PyExc_TypeError, "mismatched item size");
+	checkPullFormat(compType, view);
 
 	// Fast path: a single Get<Type>ArrayRegion call straight into the
 	// destination memory. Requires a unit-step source (no sliced array)

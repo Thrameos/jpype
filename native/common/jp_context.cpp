@@ -454,8 +454,6 @@ void JPContext::startJVM(const string& vmPath, const StringVector& args,
 	}
 	_JavaVM = m_JavaVM;
 
-	// Mark running for assert
-
 #ifndef WIN32
 	snapshotSignals(jvmSignalSnapshot);
 	snapshotUserSignals(jvmUserSignals);
@@ -468,14 +466,25 @@ void JPContext::startJVM(const string& vmPath, const StringVector& args,
 		JP_RAISE(PyExc_RuntimeError, "Java version too old. Java 9 or later is required");
 	}
 
+	// Running from here, for frames: the startup below calls back into
+	// native code (the type factory), whose errors become Java exceptions,
+	// and those need a frame.  A failed startup is not left running.
+	m_Running = true;
+	try
 	{
-		JPJavaFrame frame = JPJavaFrame::external(env, this);
-		jclass interpreterClass = (jclass) frame.FindClass("org/jpype/MainInterpreter");
-		jmethodID instance = frame.GetStaticMethodID(interpreterClass, "getInstance", "()Lorg/jpype/MainInterpreter;");
-		m_Interpreter = frame.NewGlobalRef( frame.CallStaticObjectMethodA(interpreterClass, instance, nullptr));
-	}
+		{
+			JPJavaFrame frame = JPJavaFrame::external(env, this);
+			jclass interpreterClass = (jclass) frame.FindClass("org/jpype/MainInterpreter");
+			jmethodID instance = frame.GetStaticMethodID(interpreterClass, "getInstance", "()Lorg/jpype/MainInterpreter;");
+			m_Interpreter = frame.NewGlobalRef( frame.CallStaticObjectMethodA(interpreterClass, instance, nullptr));
+		}
 
-	initializeResources(env, interrupt);
+		initializeResources(env, interrupt);
+	} catch (...)
+	{
+		m_Running = false;
+		throw;
+	}
 	JP_TRACE_OUT;
 }
 
@@ -498,6 +507,8 @@ void JPContext::attachJVM(JNIEnv* env)
 
 void JPContext::detachJVM()
 {
+	// A context whose start failed before it attached holds no JVM.
+	bool attached = m_JavaVM != nullptr;
 	ReleaseGlobalRef(m_Interpreter);
 	if (m_ClassLoader != nullptr)
 		m_ClassLoader->release(this);
@@ -528,7 +539,7 @@ void JPContext::detachJVM()
 	// encodes the same rule the other way (refuses to run at all when
 	// m_Embedded), so only a non-embedded context's detach may clear the
 	// process-wide pointer here.
-	if (!m_Embedded)
+	if (!m_Embedded && attached)
 		_JavaVM = nullptr;
 
 	JP_TRACE("Delete resources");

@@ -384,9 +384,21 @@ public class NativeContext
       hooks = new ArrayList<>(shutdownHooks);
       shutdownHooks.clear();
     }
+    // A hook that cannot start does not stop the others, nor the
+    // shutdown: the ones started are still joined.
+    List<Thread> started = new ArrayList<>(hooks.size());
     for (Thread thread : hooks)
-      thread.start();
-    for (Thread thread : hooks)
+    {
+      try
+      {
+        thread.start();
+        started.add(thread);
+      } catch (RuntimeException ex)
+      {
+        LOGGER.log(java.util.logging.Level.WARNING, "Shutdown hook failed to start", ex);
+      }
+    }
+    for (Thread thread : started)
     {
       boolean interrupted = false;
       while (true)
@@ -519,11 +531,19 @@ public class NativeContext
 
   public void addShutdownHook(Thread th)
   {
-    LOGGER.fine("JPype shutdown hook installed.");
+    // As Runtime.addShutdownHook: one registration per thread, and never a
+    // thread that has already started.
+    if (th == null)
+      throw new NullPointerException();
+    if (th.getState() != Thread.State.NEW)
+      throw new IllegalArgumentException("Hook already running");
     synchronized (shutdownHooks)
     {
+      if (this.shutdownHooks.contains(th))
+        throw new IllegalArgumentException("Hook previously registered");
       this.shutdownHooks.add(th);
     }
+    LOGGER.fine("JPype shutdown hook installed.");
   }
 
   public boolean removeShutdownHook(Thread th)

@@ -37,8 +37,11 @@ import java.util.Set;
  * previous value.</li>
  * <li>{@code remove()} is {@code delattr(obj, key)} and returns the removed
  * value.</li>
- * <li>The keys are the names listed by {@code dir(obj)}, so they include
- * attributes inherited from the type, such as methods.</li>
+ * <li>The keys are the names listed by {@code dir(obj)} that
+ * {@code hasattr(obj, name)} accepts, so they include attributes inherited
+ * from the type, such as methods, and agree with {@code containsKey()}
+ * (an unset {@code __slots__} entry is listed by {@code dir} but is not a
+ * key).</li>
  * </ul>
  *
  * <p>
@@ -158,9 +161,22 @@ public class PyAttributes extends AbstractMap<PyObject, PyObject>
     return builtin.dir(obj);
   }
 
+  // The keys: dir(obj) without the names hasattr() rejects, as a snapshot
+  // that stays valid while attributes are removed.
+  private java.util.List<PyObject> names()
+  {
+    java.util.List<PyObject> out = new java.util.ArrayList<>();
+    for (PyObject name : dir())
+    {
+      if (builtin.hasattr(obj, name.toString()))
+        out.add(name);
+    }
+    return out;
+  }
+
   /**
    * Returns a view of the attributes, keyed by the names listed by
-   * {@code dir(obj)}.
+   * {@code dir(obj)} that {@code hasattr} accepts.
    *
    * <p>
    * Values are fetched when requested. Removing through the iterator deletes
@@ -176,15 +192,13 @@ public class PyAttributes extends AbstractMap<PyObject, PyObject>
       @Override
       public int size()
       {
-        return dir().size();
+        return names().size();
       }
 
       @Override
       public Iterator<Entry<PyObject, PyObject>> iterator()
       {
-        // dir() returns a new list, so this iterates over a snapshot of the
-        // names and stays valid while attributes are removed.
-        Iterator<PyObject> names = dir().iterator();
+        Iterator<PyObject> names = names().iterator();
         return new Iterator<Entry<PyObject, PyObject>>()
         {
           private PyObject last;
@@ -293,14 +307,15 @@ public class PyAttributes extends AbstractMap<PyObject, PyObject>
   }
 
   /**
-   * Returns the number of attributes listed by {@code dir(obj)}.
+   * Returns the number of keys: the names listed by {@code dir(obj)} that
+   * {@code hasattr} accepts.
    *
    * @return the number of attributes.
    */
   @Override
   public int size()
   {
-    return dir().size();
+    return names().size();
   }
 
   /**

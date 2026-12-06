@@ -23,6 +23,9 @@
 
 #include "jp_match.h"
 
+// The type's version tag, or 0 when it has none (do not cache then).
+uint32_t JPPyTypeVersionTag(PyTypeObject *type);
+
 class JPConversion;
 
 /**

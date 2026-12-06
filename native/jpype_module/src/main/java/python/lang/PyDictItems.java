@@ -36,9 +36,8 @@ import org.jpype.Backend;
  * <ul>
  * <li>This class is backed by a Python dictionary ({@code PyDict}) and
  * interacts with the Python interpreter's backend.</li>
- * <li>Some operations, such as {@code remove}, {@code removeAll}, and
- * {@code retainAll}, are unsupported because Python's {@code dict.items()} view
- * does not allow direct removal of items.</li>
+ * <li>Removal ({@code remove}, {@code removeAll}, {@code retainAll},
+ * {@code Iterator.remove}) removes the mapping from the dictionary.</li>
  * </ul>
  */
 public class PyDictItems extends AbstractSet<Map.Entry<PyObject, PyObject>> implements Set<Map.Entry<PyObject, PyObject>>
@@ -171,40 +170,35 @@ public class PyDictItems extends AbstractSet<Map.Entry<PyObject, PyObject>> impl
   public Iterator<Map.Entry<PyObject, PyObject>> iterator()
   {
     PyIter<PyTuple> iter = builtin.<PyTuple>iter(this.items);
-    return new PyDictItemsIterator<>(iter, dict::put);
+    // A copy, so remove() can delete the entry's key.
+    return new PySnapshotIterator<Map.Entry<PyObject, PyObject>, Map.Entry<PyObject, PyObject>>(
+            new PyDictItemsIterator<>(iter, dict::put), e -> e, e -> dict.remove(e.getKey()));
   }
 
-  /**
-   * Unsupported operation. Python's `dict.items()` does not support removal.
-   *
-   * @throws UnsupportedOperationException Always thrown.
-   */
-  @Override
-  public boolean remove(Object o)
-  {
-    throw new UnsupportedOperationException("PyDict items does not support removal");
-  }
-
-  /**
-   * Unsupported operation. Python's `dict.items()` does not support removal.
-   *
-   * @throws UnsupportedOperationException Always thrown.
-   */
-  @Override
-  public boolean removeAll(Collection<?> c)
-  {
-    throw new UnsupportedOperationException("PyDict items does not support removal");
-  }
-
-  /**
-   * Unsupported operation. Python's `dict.items()` does not support removal.
-   *
-   * @throws UnsupportedOperationException Always thrown.
-   */
+  // An entry is kept if an entry of c equals it, compared as remove() does.
   @Override
   public boolean retainAll(Collection<?> c)
   {
-    throw new UnsupportedOperationException("PyDict items does not support removal");
+    boolean changed = false;
+    for (Iterator<Map.Entry<PyObject, PyObject>> it = iterator(); it.hasNext();)
+    {
+      Map.Entry<PyObject, PyObject> e = it.next();
+      boolean keep = false;
+      for (Object o : c)
+      {
+        if (o != null && o.equals(e))
+        {
+          keep = true;
+          break;
+        }
+      }
+      if (!keep)
+      {
+        it.remove();
+        changed = true;
+      }
+    }
+    return changed;
   }
 
   /**

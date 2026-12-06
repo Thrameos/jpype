@@ -58,9 +58,13 @@ public:
 
 	~JPViewWrapper()
 	{
+		// Still owned: the Java buffer was not made, so release the export.
+		if (view != nullptr && acquired)
+			PyBuffer_Release(view);
 		delete view;
 	}
 	Py_buffer *view;
+	bool acquired = false;
 } ;
 
 
@@ -692,6 +696,7 @@ static PyObject* PyJPModule_convertToDirectByteBuffer(PyObject* module, PyObject
 		JPViewWrapper vw;
 		if (PyObject_GetBuffer(src, vw.view, ro ? 0 : PyBUF_WRITABLE) == -1)
 			return nullptr;
+		vw.acquired = true;
 
 		jvalue v;
 		v.l = frame.NewDirectByteBuffer(vw.view->buf, vw.view->len);

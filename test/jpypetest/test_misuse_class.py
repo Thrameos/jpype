@@ -281,3 +281,50 @@ class InstanceCheckErrorTestCase(common.unittest.TestCase):
         if "skip" in p.stdout:
             self.skipTest("instrumentation required")
         self.assertIn("raised", p.stdout)
+
+
+class StartupErrorTestCase(common.unittest.TestCase):
+
+    def testErrorDuringStartupRaises(self):
+        # An error in a native call made while the JVM starts is raised by
+        # startJVM, not a crash.
+        code = ("import jpype, _jpype\n"
+                "if not hasattr(_jpype, 'fault'):\n"
+                "    print('skip')\n"
+                "    raise SystemExit(0)\n"
+                "_jpype.fault('JPJavaFrame::GetLongArrayElements')\n"
+                "try:\n"
+                "    jpype.startJVM()\n"
+                "    print('started')\n"
+                "except Exception as ex:\n"
+                "    print('raised', type(ex).__name__)\n")
+        p = _run(code)
+        if "skip" in p.stdout:
+            self.skipTest("instrumentation required")
+        self.assertEqual(p.returncode, 0, p.stderr)
+
+
+class ShutdownHookTestCase(common.unittest.TestCase):
+
+    def testDuplicateHookRefused(self):
+        # As Runtime.addShutdownHook: a thread is registered once, and the
+        # registered one still runs at exit.
+        code = ("import jpype\n"
+                "from jpype import JImplements, JOverride\n"
+                "jpype.startJVM()\n"
+                "@JImplements('java.lang.Runnable')\n"
+                "class R:\n"
+                "    @JOverride\n"
+                "    def run(self):\n"
+                "        print('hook ran', flush=True)\n"
+                "t = jpype.java.lang.Thread(R())\n"
+                "rt = jpype.java.lang.Runtime.getRuntime()\n"
+                "rt.addShutdownHook(t)\n"
+                "try:\n"
+                "    rt.addShutdownHook(t)\n"
+                "except jpype.java.lang.IllegalArgumentException:\n"
+                "    print('refused')\n")
+        p = _run(code)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("refused", p.stdout)
+        self.assertIn("hook ran", p.stdout)

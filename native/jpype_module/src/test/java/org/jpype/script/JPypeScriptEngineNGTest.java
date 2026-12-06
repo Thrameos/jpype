@@ -287,4 +287,33 @@ public class JPypeScriptEngineNGTest extends PyTestHarness
   {
     ((Invocable) engine()).getInterface("not a PyObject", Squarer.class);
   }
+
+  @Test
+  public void testValuesKeepTheirPythonType() throws ScriptException
+  {
+    // A value written back to the bindings goes back to Python as it was.
+    ScriptEngine e = new ScriptEngineManager().getEngineByName("python");
+    e.eval("flag = True");
+    assertEquals(e.eval("flag is True"), Boolean.TRUE);
+    assertEquals(e.get("flag"), Boolean.TRUE);
+    e.eval("big = 2**64");
+    assertEquals(e.eval("big == 2**64"), Boolean.TRUE);
+    assertEquals(e.eval("1"), 1L);
+  }
+
+  @Test
+  public void testBindingsAreSeparate() throws ScriptException
+  {
+    // Another Bindings is its own engine scope; a removed binding is gone.
+    ScriptEngine e = new ScriptEngineManager().getEngineByName("python");
+    Bindings other = e.createBindings();
+    e.eval("tmp = 5", other);
+    assertEquals(other.get("tmp"), 5L);
+    assertThrows(ScriptException.class, () -> e.eval("tmp"));
+    assertTrue(!e.getBindings(ScriptContext.ENGINE_SCOPE).containsKey("tmp"));
+    e.eval("mine = 1");
+    e.getBindings(ScriptContext.ENGINE_SCOPE).remove("mine");
+    assertThrows(ScriptException.class, () -> e.eval("mine"));
+    assertTrue(!e.getBindings(ScriptContext.ENGINE_SCOPE).containsKey("mine"));
+  }
 }

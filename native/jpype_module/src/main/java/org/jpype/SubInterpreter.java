@@ -106,8 +106,10 @@ public class SubInterpreter implements Interpreter
     backend = entry;
     this.context = ctx;
     this.builtin = new InterpreterBuiltIn(ctx, backend);
-    stop = backend.object();
+    // The builtins first: converting object() builds the proxy type for
+    // plain Python objects, which keeps the builtins it sees.
     ctx.setBuiltIn(this.builtin);
+    stop = backend.object();
     // When Java hosts Python, closing the main interpreter at JVM exit
     // closes this one first; it needs no exit hook of its own.
     if (MainInterpreter.getInstance().isJava())

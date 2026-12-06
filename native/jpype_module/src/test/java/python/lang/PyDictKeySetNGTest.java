@@ -128,31 +128,40 @@ public class PyDictKeySetNGTest extends PyTestHarness
     assertTrue(out.contains("b"));
   }
 
-  @Test(expectedExceptions = UnsupportedOperationException.class)
-  public void testRemoveAllUnsupported()
+  @Test
+  public void testRemoveAllRemovesMappings()
   {
-    PyDict dict = dictOf("a", 1);
+    PyDict dict = dictOf("a", 1, "b", 2);
     PyDictKeySet<?> keys = new PyDictKeySet<>(dict);
 
-    keys.removeAll(Arrays.asList("a"));
+    assertTrue(keys.removeAll(Arrays.asList("a")));
+    assertEquals(dict.size(), 1);
+    assertFalse(dict.containsKey("a"));
   }
 
-  @Test(expectedExceptions = UnsupportedOperationException.class)
-  public void testRemoveUnsupported()
+  @Test
+  public void testRemoveRemovesMapping()
   {
-    PyDict dict = dictOf("a", 1);
+    PyDict dict = dictOf("a", 1, "b", 2);
     PyDictKeySet<?> keys = new PyDictKeySet<>(dict);
 
-    keys.remove("a");
+    assertTrue(keys.remove("a"));
+    assertFalse(keys.remove("a"));
+    assertFalse(dict.containsKey("a"));
+    assertEquals(dict.size(), 1);
   }
 
-  @Test(expectedExceptions = UnsupportedOperationException.class)
-  public void testRetainAllUnsupported()
+  @Test
+  public void testRetainAllAndRemoveIf()
   {
-    PyDict dict = dictOf("a", 1);
+    PyDict dict = dictOf("a", 1, "b", 2, "c", 3);
     PyDictKeySet<?> keys = new PyDictKeySet<>(dict);
 
-    keys.retainAll(Arrays.asList("a"));
+    assertTrue(keys.retainAll(Arrays.asList("a", "b")));
+    assertEquals(dict.size(), 2);
+    assertTrue(keys.removeIf(k -> k.toString().equals("a")));
+    assertEquals(dict.size(), 1);
+    assertTrue(dict.containsKey("b"));
   }
 
   @Test

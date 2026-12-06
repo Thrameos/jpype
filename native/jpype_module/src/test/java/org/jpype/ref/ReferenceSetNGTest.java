@@ -96,4 +96,20 @@ public class ReferenceSetNGTest
 
     assertEquals(pool.tail, 0);
   }
+
+  @Test
+  public void testAddAfterFlushRefused()
+  {
+    // After flush() the caller keeps the reference, to release it itself;
+    // the set does not hold it for the worker to release again.
+    ReferenceSet set = new ReferenceSet(0L);
+    set.flush();
+    ReferenceQueue<Object> q = new ReferenceQueue<>();
+    NativeReference ref = new NativeReference(q, new Object(), 1L, 7L);
+    assertFalse(set.add(ref));
+    assertEquals(ref.cleanup, 0L);
+    set.open();
+    NativeReference ref2 = new NativeReference(q, new Object(), 1L, 7L);
+    assertTrue(set.add(ref2));
+  }
 }

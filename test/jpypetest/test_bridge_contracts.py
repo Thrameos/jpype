@@ -275,3 +275,25 @@ class StringViewTestCase(common.JPypeTestCase):
         self.assertEqual(s.findSubstring("xyz"), -1)
         with self.assertRaises(ValueError):
             s.indexOfSubstring("xyz")
+
+
+class ProbeTestCase(common.JPypeTestCase):
+
+    def testPlainClassIsNotBuffer(self):
+        PyBuffer = JClass('python.lang.PyBuffer')
+
+        class Foo:
+            pass
+        self.assertNotIn(PyBuffer, _jpype.probe(Foo())[0])
+        self.assertNotIn(PyBuffer, _jpype.probe(collections.UserList([1]))[0])
+        self.assertIn(PyBuffer, _jpype.probe(bytearray(1))[0])
+
+
+class PyJavaObjectCastTestCase(common.JPypeTestCase):
+
+    def testCastNone(self):
+        # A typed null, as a cast of None to any class gives.
+        PJO = JClass('python.lang.PyJavaObject')
+        n = JObject(None, PJO)
+        self.assertIsInstance(n, PJO)
+        self.assertEqual(n, None)

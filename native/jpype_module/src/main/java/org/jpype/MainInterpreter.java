@@ -144,8 +144,10 @@ public class MainInterpreter implements Interpreter
     backend = entry;
     this.context = ctx;
     this.builtin = new InterpreterBuiltIn(ctx, backend);
-    stop = backend.object();
+    // The builtins first: converting object() builds the proxy type for
+    // plain Python objects, which keeps the builtins it sees.
     ctx.setBuiltIn(this.builtin);
+    stop = backend.object();
   }
 
   /**

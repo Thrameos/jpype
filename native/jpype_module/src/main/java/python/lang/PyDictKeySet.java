@@ -35,9 +35,10 @@ import java.util.Set;
  * <ul>
  * <li>This class is backed by a Python dictionary ({@code PyDict}) and
  * interacts with the Python interpreter's backend.</li>
- * <li>Some operations, such as {@code add}, {@code remove}, {@code removeAll},
- * and {@code retainAll}, are unsupported because Python's {@code dict.keys()}
- * view does not allow direct modification of keys.</li>
+ * <li>{@code add} and {@code addAll} are unsupported, as for any
+ * {@code Map.keySet()}. Removal ({@code remove}, {@code removeAll},
+ * {@code retainAll}, {@code Iterator.remove}) removes the mapping from the
+ * dictionary.</li>
  * </ul>
  *
  * <p>
@@ -169,8 +170,9 @@ public class PyDictKeySet<T> extends AbstractSet<T> implements Set<T>
   @Override
   public Iterator<T> iterator()
   {
+    // A copy, so remove() can delete from the dict.
     PyIter<T> iter = builtin.backend.iter(keys);
-    return new PyIterator<>(iter);
+    return new PySnapshotIterator<T, T>(new PyIterator<>(iter), k -> k, dict::remove);
   }
 
   /**
@@ -182,31 +184,23 @@ public class PyDictKeySet<T> extends AbstractSet<T> implements Set<T>
   @Override
   public boolean remove(Object o)
   {
-    throw new UnsupportedOperationException("PyDict keys does not support modification");
+    if (!contains(o))
+      return false;
+    dict.remove(o);
+    return true;
   }
 
-  /**
-   * Unsupported operation. Python's {@code dict.keys()} does not support
-   * removing keys directly.
-   *
-   * @throws UnsupportedOperationException Always thrown.
-   */
+  // Compared in Python, so a Java String finds the Python str it equals.
   @Override
   public boolean removeAll(Collection<?> c)
   {
-    throw new UnsupportedOperationException("PyDict keys does not support modification");
+    return builtin.backend.mappingRemoveAllKeys(dict, c);
   }
 
-  /**
-   * Unsupported operation. Python's {@code dict.keys()} does not support
-   * modifying keys directly.
-   *
-   * @throws UnsupportedOperationException Always thrown.
-   */
   @Override
   public boolean retainAll(Collection<?> c)
   {
-    throw new UnsupportedOperationException("PyDict keys does not support modification");
+    return builtin.backend.mappingRetainAllKeys(dict, c);
   }
 
   /**

@@ -172,4 +172,19 @@ public class PyMappingNGTest extends PyTestHarness
     java.util.Set<?> entries = map.entrySet();
     assertEquals(entries.size(), 2);
   }
+
+  @Test
+  public void testReadOnlyMappingRefusesChanges()
+  {
+    // java.util.Map's contract for a map that cannot change.
+    @SuppressWarnings("unchecked")
+    PyMapping<PyObject, PyObject> m = (PyMapping<PyObject, PyObject>) context.eval(
+            "__import__('types').MappingProxyType({'a': 1})");
+    PyObject key = context.str("a");
+    assertThrows(UnsupportedOperationException.class, () -> m.remove(key));
+    assertThrows(UnsupportedOperationException.class, () -> m.clear());
+    assertThrows(UnsupportedOperationException.class, () -> m.putAny(key, context.$int(2)));
+    assertThrows(UnsupportedOperationException.class, () -> m.keySet().remove(key));
+    assertEquals(m.size(), 1);
+  }
 }

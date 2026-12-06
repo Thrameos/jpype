@@ -289,3 +289,22 @@ class CollectionEnumerationCase(common.JPypeTestCase):
             out.append(str(i))
         self.assertEqual(len(i), 4)
         self.assertEqual(" ".join(out), "this is a test")
+
+
+class ListSliceAssignTestCase(common.JPypeTestCase):
+
+    def testGeneratorReplacement(self):
+        al = jpype.java.util.ArrayList([1, 2, 3, 4])
+        al[0:2] = (i for i in [9, 9])
+        self.assertEqual(list(al), [9, 9, 3, 4])
+
+    def testSelfReplacement(self):
+        al = jpype.java.util.ArrayList([1, 2, 3, 4])
+        al[0:2] = al
+        self.assertEqual(list(al), [1, 2, 3, 4, 3, 4])
+
+    def testFailedConversionKeepsList(self):
+        al = jpype.java.util.ArrayList([1, 2, 3, 4])
+        with self.assertRaises(TypeError):
+            al[0:2] = 5
+        self.assertEqual(list(al), [1, 2, 3, 4])

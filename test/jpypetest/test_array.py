@@ -1310,3 +1310,62 @@ class ArrayBulkContractTestCase(common.JPypeTestCase):
         with self.assertRaises(BufferError):
             ba.extend(bytes(1 << 20))
         self.assertEqual(dup.get(0), 0)
+
+
+class ArrayRowIdentityTestCase(common.JPypeTestCase):
+
+    def testBooleanRowsPassedByReference(self):
+        # An existing Java row is stored as itself, as for other types.
+        row = JArray(JBoolean)([False, False])
+        a3 = JArray(JBoolean, 3)(1)
+        a3[0] = [row]
+        row[0] = True
+        self.assertTrue(a3[0][0][0])
+        self.assertTrue(a3[0][0].equals(row))
+
+    def testTypedNullRow(self):
+        a3 = JArray(JBoolean, 3)(1)
+        a3[0] = [JObject(None, JArray(JBoolean))]
+        self.assertIsNone(a3[0][0])
+
+
+class PullToFormatTestCase(common.JPypeTestCase):
+
+    @common.requireNumpy
+    def testWrongTypeSameSizeRaises(self):
+        import numpy as np
+        a = JArray(JInt)([1, 2, 3])
+        with self.assertRaises(TypeError):
+            a.pullTo(np.zeros(3, dtype=np.float32))
+        with self.assertRaises(TypeError):
+            a.pullTo(np.zeros(3, dtype='>i4' if sys.byteorder == 'little' else '<i4'))
+        b = JArray(JDouble)([1.5])
+        with self.assertRaises(TypeError):
+            b.pullTo(np.zeros(1, dtype=np.int64))
+        m = JArray(JInt, 2)([[1, 2], [3, 4]])
+        with self.assertRaises(TypeError):
+            m.pullTo(np.zeros((2, 2), dtype=np.float32))
+
+    @common.requireNumpy
+    def testSameBitsAllowed(self):
+        # Native order, and an integer differing only in sign (the bits a
+        # Java cast gives): byte[] into uint8.
+        import numpy as np
+        a = JArray(JInt)([1, 2, 3])
+        d = np.zeros(3, dtype=np.int32)
+        a.pullTo(d)
+        self.assertEqual(list(d), [1, 2, 3])
+        b = JArray(JByte)([-1, 2])
+        u = np.zeros(2, dtype=np.uint8)
+        b.pullTo(u)
+        self.assertEqual(list(u), [255, 2])
+
+    @common.requireNumpy
+    def testObjectNDArrayConstruct(self):
+        # An object ndarray is refused as the 1-D constructor refuses it,
+        # and the failed fast path leaves nothing behind.
+        import numpy as np
+        v = np.array([[1, 2], [3, 4]], dtype=object)
+        with self.assertRaisesRegex(ValueError, "buffer type 'O'"):
+            JArray(JInt, 2)(v)
+        self.assertEqual(list(JArray(JInt, 2)([[1, 2], [3, 4]])[1]), [3, 4])
