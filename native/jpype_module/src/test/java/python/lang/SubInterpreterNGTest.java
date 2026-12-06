@@ -475,4 +475,21 @@ public class SubInterpreterNGTest extends PyTestHarness
     }
     assertEquals(context.eval(where).toString(), "main");
   }
+
+  @Test
+  public void testCloseReleasesGlobalPool() throws Exception
+  {
+    // Each subinterpreter registers a GlobalPool; closing it must remove it.
+    java.lang.reflect.Field registryField = Class.forName("org.jpype.ref.GlobalPool").getDeclaredField("REGISTRY");
+    registryField.setAccessible(true);
+    java.util.Map<?, ?> registry = (java.util.Map<?, ?>) registryField.get(null);
+    int before = registry.size();
+    for (int i = 0; i < 3; i++)
+    {
+      SubInterpreter sub = startOrSkip();
+      new Script(sub).exec("import jpype\nx = jpype.JClass('java.util.ArrayList')()");
+      sub.close();
+    }
+    assertEquals(registry.size(), before);
+  }
 }

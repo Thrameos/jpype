@@ -196,6 +196,39 @@ public class GlobalPoolNGTest
     }
   }
 
+  @Test
+  public void testWrappedPrefixSkipsLivePool()
+  {
+    // A registered pool whose prefix the counter wraps back onto must not
+    // be displaced; once it is closed, its prefix can be used again.
+    int savedNext = GlobalPool.nextPrefixForTest();
+    GlobalPool live = new GlobalPool(1L, true);
+    GlobalPool next = null;
+    GlobalPool reuse = null;
+    try
+    {
+      GlobalPool.setNextPrefixForTest(live.prefixForTest() + 0x10000);
+      next = new GlobalPool(2L, true);
+      assertNotEquals(next.prefixForTest(), live.prefixForTest());
+      assertTrue(live.isRegisteredForTest());
+      live.close();
+      GlobalPool.setNextPrefixForTest(live.prefixForTest());
+      reuse = new GlobalPool(3L, true);
+      assertEquals(reuse.prefixForTest(), live.prefixForTest());
+      // Closing the old owner again leaves the new one registered.
+      live.close();
+      assertTrue(reuse.isRegisteredForTest());
+    } finally
+    {
+      live.close();
+      if (next != null)
+        next.close();
+      if (reuse != null)
+        reuse.close();
+      GlobalPool.setNextPrefixForTest(savedNext);
+    }
+  }
+
   @Test(timeOut = 30000)
   public void testConcurrentGetIsSafeUnderConcurrentAddRemove() throws InterruptedException
   {

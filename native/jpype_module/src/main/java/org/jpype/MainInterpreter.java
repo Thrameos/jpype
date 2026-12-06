@@ -532,7 +532,9 @@ public class MainInterpreter implements Interpreter
       Thread.currentThread().interrupt();
     }
 
+    this.context.releaseNativeClasses();
     NativeLauncherControl.finishMain(this.context.address());
+    this.context.releaseAfterEnd();
     backend = null;
     terminated = true;
   }

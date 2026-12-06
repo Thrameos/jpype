@@ -236,7 +236,9 @@ public class SubInterpreter implements Interpreter
     // The reference queue thread and the JVM shutdown hook both call into
     // the native context, which ending the interpreter frees.
     this.context.detach();
+    this.context.releaseNativeClasses();
     NativeLauncherControl.finishSub(this.context.address());
+    this.context.releaseAfterEnd();
     backend = null;
     terminated = true;
   }

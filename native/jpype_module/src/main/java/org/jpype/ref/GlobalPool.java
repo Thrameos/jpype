@@ -143,19 +143,36 @@ public final class GlobalPool
    */
   GlobalPool(long contextAddress, boolean register)
   {
-    int id = NEXT_PREFIX.getAndIncrement();
-    if ((id & (int) PREFIX_MASK) == 0)
-    {
-      // 0 is reserved - never a valid prefix - so skip it on wraparound.
-      id = NEXT_PREFIX.getAndIncrement();
-    }
-    this.prefix = id & (int) PREFIX_MASK;
     this.stamp = (int) (mixStamp(contextAddress) & STAMP_MASK);
     slots = new Object[1][];
     slots[0] = new Object[BLOCK_SIZE];
     occupied = new long[1];
-    if (register)
-      REGISTRY.put(this.prefix, this);
+    this.prefix = register ? registerPrefix(this) : nextPrefix();
+  }
+
+  /**
+   * Registers pool under the next free prefix.  The prefixes wrap after
+   * 65535 pools; any still held by a pool that hasn't been closed is
+   * skipped rather than displaced.
+   */
+  private static int registerPrefix(GlobalPool pool)
+  {
+    for (int tries = 0; tries <= PREFIX_MASK; tries++)
+    {
+      int candidate = nextPrefix();
+      if (REGISTRY.putIfAbsent(candidate, pool) == null)
+        return candidate;
+    }
+    throw new IllegalStateException("Too many interpreters open");
+  }
+
+  private static int nextPrefix()
+  {
+    int id = NEXT_PREFIX.getAndIncrement() & (int) PREFIX_MASK;
+    // 0 is reserved - never a valid prefix - so skip it on wraparound.
+    if (id == 0)
+      id = NEXT_PREFIX.getAndIncrement() & (int) PREFIX_MASK;
+    return id;
   }
 
   /**
@@ -169,7 +186,8 @@ public final class GlobalPool
    */
   public synchronized void close()
   {
-    REGISTRY.remove(prefix);
+    // Only this pool's entry: once closed, its prefix may belong to another.
+    REGISTRY.remove(prefix, this);
     slots = new Object[0][];
     occupied = new long[0];
     blockCount = 0;
@@ -271,6 +289,12 @@ public final class GlobalPool
   void unregisterForTest()
   {
     REGISTRY.remove(prefix, this);
+  }
+
+  /** Package-private test hook - not part of the public contract. */
+  boolean isRegisteredForTest()
+  {
+    return REGISTRY.get(prefix) == this;
   }
 
   /** Package-private test hook - not part of the public contract. */

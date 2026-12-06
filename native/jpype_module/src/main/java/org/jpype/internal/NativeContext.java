@@ -291,6 +291,32 @@ public class NativeContext
   }
 
   /**
+   * Hands the native class wrappers to the native context for freeing.
+   * Called when the interpreter closes, before it ends; ending it frees
+   * them.  No class may be created or used afterwards.
+   */
+  public void releaseNativeClasses()
+  {
+    typeManager.shutdown();
+  }
+
+  /**
+   * Releases what this context still holds once its interpreter has ended:
+   * the Java objects stored for native code and the class loader.
+   */
+  public void releaseAfterEnd()
+  {
+    globalPool.close();
+    try
+    {
+      classLoader.close();
+    } catch (IOException ex)
+    {
+      // ignored
+    }
+  }
+
+  /**
    * Replaces what this context does when the JVM exits.
    *
    * <p>
