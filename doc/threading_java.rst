@@ -43,7 +43,8 @@ isolation, not shared with the main interpreter or any other
 subinterpreter. The bare, no-argument ``org.jpype.SubInterpreter.start()``
 is the one exception: it always launches with the older **legacy**
 configuration -- shared process GIL, shared obmalloc -- kept for
-backward compatibility, not because ``_jpype`` requires it. Use the
+backward compatibility, not because ``_jpype`` requires it. (Free-threaded
+Python refuses that configuration, so there it uses ``ownGil()``'s.) Use the
 builder (and ``SubInterpreterBuilder.elevated()`` if you specifically need
 the shared-GIL combination, e.g. to import a single-phase-init extension
 that own-GIL isolation would otherwise reject) rather than assuming

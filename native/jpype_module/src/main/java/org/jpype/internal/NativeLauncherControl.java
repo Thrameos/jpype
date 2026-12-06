@@ -84,6 +84,13 @@ public class NativeLauncherControl
   public native static boolean isGilHeld();
 
   /**
+   * Whether the native module was built for a free-threaded Python.
+   *
+   * @return true if it was.
+   */
+  public native static boolean isFreeThreaded();
+
+  /**
    * Whether the calling thread is running Python code in the interpreter
    * of the context: a thread Python started, or Python code that called
    * Java on this thread.

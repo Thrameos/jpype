@@ -156,6 +156,9 @@ public class SubInterpreter implements Interpreter
   /**
    * Starts the subinterpreter with the legacy configuration (shared GIL,
    * shared obmalloc - the same fixed values this method always used).
+   * Free-threaded Python refuses that configuration, so there it starts
+   * with the isolated one of {@link SubInterpreterBuilder#ownGil()}, which
+   * imports only extension modules that support it.
    *
    * <p>
    * {@link MainInterpreter#start} must already have loaded the native
@@ -168,7 +171,10 @@ public class SubInterpreter implements Interpreter
    */
   public synchronized void start()
   {
-    start(true, false, false, true, false, false, false);
+    if (NativeLauncherControl.isFreeThreaded())
+      start(false, false, false, true, false, true, true);
+    else
+      start(true, false, false, true, false, false, false);
   }
 
   /**

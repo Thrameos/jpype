@@ -79,6 +79,18 @@ public class SubInterpreterBuilderNGTest extends PyTestHarness
     };
   }
 
+  // Skips the test if this Python cannot start the requested configuration:
+  // no subinterpreters before 3.12, and free-threaded Python refuses the
+  // shared-GIL configuration of elevated().
+  private static void skipIfUnsupported(RuntimeException ex)
+  {
+    String msg = ex.getMessage();
+    if (msg != null && msg.contains(UNSUPPORTED_MESSAGE))
+      throw new SkipException("Subinterpreters require Python 3.12+ (native library built against an older Python)", ex);
+    if (msg != null && msg.contains("free-threaded build does not support"))
+      throw new SkipException("Free-threaded Python refuses this configuration", ex);
+  }
+
   private SubInterpreter startOrSkip(SubInterpreterBuilder builder)
   {
     try
@@ -86,8 +98,7 @@ public class SubInterpreterBuilderNGTest extends PyTestHarness
       return builder.start();
     } catch (RuntimeException ex)
     {
-      if (ex.getMessage() != null && ex.getMessage().contains(UNSUPPORTED_MESSAGE))
-        throw new SkipException("Subinterpreters require Python 3.12+ (native library built against an older Python)", ex);
+      skipIfUnsupported(ex);
       throw ex;
     }
   }
@@ -222,8 +233,7 @@ public class SubInterpreterBuilderNGTest extends PyTestHarness
       sub1 = supplier.get();
     } catch (RuntimeException ex)
     {
-      if (ex.getMessage() != null && ex.getMessage().contains(UNSUPPORTED_MESSAGE))
-        throw new SkipException("Subinterpreters require Python 3.12+ (native library built against an older Python)", ex);
+      skipIfUnsupported(ex);
       throw ex;
     }
     SubInterpreter sub2 = supplier.get();

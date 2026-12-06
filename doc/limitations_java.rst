@@ -87,7 +87,8 @@ fact the *default* ``org.jpype.SubInterpreterBuilder`` configuration
 (``ownGil()``). The one exception is the bare, no-argument
 ``SubInterpreter.start()`` entry point: it always launches with the older
 **legacy** configuration — shared process GIL, shared allocator — kept for
-backward compatibility. Don't assume a subinterpreter is legacy-style just
+backward compatibility (on free-threaded Python, which refuses it, it
+uses ``ownGil()``'s instead). Don't assume a subinterpreter is legacy-style just
 because it's a subinterpreter; check which launch path produced it. Use
 ``SubInterpreterBuilder.elevated()`` if shared-GIL behavior is what you
 actually need (e.g. to import a single-phase-init extension that own-GIL

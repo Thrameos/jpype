@@ -791,6 +791,17 @@ JNIEXPORT void JNICALL Java_org_jpype_internal_NativeLauncherControl_finishMain
 	Py_Finalize();
 }
 
+// Whether this module was built for a free-threaded Python.
+JNIEXPORT jboolean JNICALL Java_org_jpype_internal_NativeLauncherControl_isFreeThreaded
+(JNIEnv *env, jclass cls)
+{
+#ifdef Py_GIL_DISABLED
+	return JNI_TRUE;
+#else
+	return JNI_FALSE;
+#endif
+}
+
 // Whether the calling thread is running Python code in the context's
 // interpreter: a thread Python started, or Python code that called Java on
 // this thread.  Closing that interpreter from it would wait for itself.
