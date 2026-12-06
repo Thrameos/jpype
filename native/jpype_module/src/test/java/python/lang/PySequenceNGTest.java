@@ -69,6 +69,42 @@ public class PySequenceNGTest extends PyTestHarness
   }
 
   @Test
+  public void testIndexesFollowListContract()
+  {
+    // java.util.List: no counting from the end, no clamping, and
+    // IndexOutOfBoundsException when out of range.
+    for (String make : new String[]
+    {
+      "[5, 6, 7]", "(5, 6, 7)", "bytearray(b'abc')", "b'abc'",
+      "__import__('array').array('i', [5, 6, 7])",
+      "__import__('collections').UserList([5, 6, 7])"
+    })
+    {
+      @SuppressWarnings("unchecked")
+      java.util.List<Object> seq = (java.util.List<Object>) context.eval(make);
+      assertThrows(make, IndexOutOfBoundsException.class, () -> seq.get(-1));
+      assertThrows(make, IndexOutOfBoundsException.class, () -> seq.get(3));
+      boolean mutable = !make.startsWith("(") && !make.startsWith("b'");
+      if (!mutable)
+        continue;
+      Object value = seq.get(0);
+      assertThrows(make, IndexOutOfBoundsException.class, () -> seq.set(-1, value));
+      assertThrows(make, IndexOutOfBoundsException.class, () -> seq.set(3, value));
+      assertThrows(make, IndexOutOfBoundsException.class, () -> seq.remove(-1));
+      assertThrows(make, IndexOutOfBoundsException.class, () -> seq.remove(3));
+      assertEquals(seq.size(), 3, make);
+    }
+    PyList list = (PyList) context.eval("[5, 6, 7]");
+    PyObject seven = list.get(2);
+    assertThrows(IndexOutOfBoundsException.class, () -> list.add(-1, seven));
+    assertThrows(IndexOutOfBoundsException.class, () -> list.add(4, seven));
+    assertThrows(IndexOutOfBoundsException.class, () -> list.addAll(4, java.util.Arrays.asList(seven)));
+    assertThrows(IndexOutOfBoundsException.class, () -> list.setAny(3, (Object) Integer.valueOf(1)));
+    list.add(3, seven);
+    assertEquals(list.toString(), "[5, 6, 7, 7]");
+  }
+
+  @Test
   public void testGetInt()
   {
     PySequence<?> seq = customSequence("[10, 20, 30]");

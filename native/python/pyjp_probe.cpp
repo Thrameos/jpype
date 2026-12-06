@@ -20,6 +20,7 @@
 #include "jp_proxy.h"
 #include <set>
 #include <vector>
+#include <algorithm>
 
 #ifdef WIN32
 #include <Windows.h>
@@ -141,15 +142,35 @@ bool finalizeMethods(PyJPModuleState* st, JPPyObject& existing_methods, JPPyObje
 		// Create a new dictionary for methods
 		JPPyObject new_methods = JPPyObject::call(PyDict_New());
 
-		// Iterate through the tuple and update methods
+		// The table of an interface overrides those of the interfaces it
+		// extends, whatever order they were found in (a concrete match comes
+		// before its superinterfaces): apply the extended ones first.
+		// Unrelated interfaces keep their order.
 		PyObject* it = existing_interfaces.get();
 		Py_ssize_t tuple_size = PyTuple_Size(it);
+		std::vector<std::pair<int, PyObject*>> ordered;
 		for (Py_ssize_t i = 0; i < tuple_size; ++i)
 		{
 			PyObject* interf = PyTuple_GetItem(it, i); // Borrowed reference
 			if (interf == nullptr)
 				return false;
-
+			int extended = 0;
+			for (Py_ssize_t j = 0; j < tuple_size; ++j)
+			{
+				PyObject* other = PyTuple_GetItem(it, j); // Borrowed reference
+				if (other != interf && PyType_Check(interf) && PyType_Check(other)
+						&& PyType_IsSubtype((PyTypeObject*) interf, (PyTypeObject*) other))
+					extended++;
+			}
+			ordered.emplace_back(extended, interf);
+		}
+		std::stable_sort(ordered.begin(), ordered.end(),
+				[](const std::pair<int, PyObject*>& a, const std::pair<int, PyObject*>& b) {
+					return a.first < b.first;
+				});
+		for (const auto& entry : ordered)
+		{
+			PyObject* interf = entry.second;
 			PyObject* methods_item = PyDict_GetItem(st->methodsDict, interf); // Borrowed reference
 			if (methods_item != nullptr)
 			{

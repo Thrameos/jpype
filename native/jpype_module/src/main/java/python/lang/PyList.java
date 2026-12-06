@@ -83,6 +83,8 @@ public interface PyList extends PySequence<PyObject>
    *
    * @param index the position at which the object should be inserted.
    * @param element the {@link PyObject} to insert.
+   * @throws IndexOutOfBoundsException if the index is negative or greater
+   * than the size.
    */
   @Override
   void add(int index, PyObject element);

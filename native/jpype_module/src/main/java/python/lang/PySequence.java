@@ -45,6 +45,8 @@ public interface PySequence<T extends PyObject> extends PyCollection<T>, List<T>
    *
    * @param index the index of the item to retrieve
    * @return the item at the specified index as a {@link PyObject}
+   * @throws IndexOutOfBoundsException if the index is negative or not less
+   * than the size; unlike Python, negative indexes do not count from the end.
    */
     @Bypass
   @Override
@@ -109,6 +111,7 @@ public interface PySequence<T extends PyObject> extends PyCollection<T>, List<T>
    *
    * @param index the index of the item to remove
    * @return the removed item as a {@link PyObject}
+   * @throws IndexOutOfBoundsException if the index is out of range.
    */
   @Override
   T remove(int index);
@@ -143,6 +146,7 @@ public interface PySequence<T extends PyObject> extends PyCollection<T>, List<T>
    * @param index the index of the item to set
    * @param value the value to assign to the specified index
    * @return the previous value at the specified index as a {@link PyObject}
+   * @throws IndexOutOfBoundsException if the index is out of range.
    */
   @Override
   T set(int index, T value);

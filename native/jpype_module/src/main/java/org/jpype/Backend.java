@@ -87,7 +87,9 @@ public interface Backend
   // Check if the specified value is contained within the given Python object.
   boolean contains(Object obj, Object value);
 
-  // Delete an item from a Python sequence by index.
+  // Delete an item from a Python sequence by index.  Indexes follow
+  // java.util.List: no counting from the end, IndexOutOfBoundsException
+  // when out of range (likewise getitemSequence and setitemSequence).
   void delitemByIndex(Object obj, int index);
 
   void delitemByObject(Object obj, Object index);

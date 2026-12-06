@@ -18,7 +18,6 @@ package python.lang;
 import java.util.Arrays;
 import static org.testng.Assert.*;
 import org.testng.annotations.Test;
-import python.exceptions.PyIndexError;
 import python.exceptions.PyValueError;
 
 public class PyByteArrayNGTest extends PyTestHarness
@@ -95,7 +94,7 @@ public class PyByteArrayNGTest extends PyTestHarness
     assertEquals(value1.toNumber().intValue(), 66);
   }
 
-  @Test(expectedExceptions = PyIndexError.class)
+  @Test(expectedExceptions = IndexOutOfBoundsException.class)
   public void testGetOutOfBoundsThrows()
   {
     PyByteArray instance = context.bytearrayFromHex("41");
@@ -183,7 +182,7 @@ public class PyByteArrayNGTest extends PyTestHarness
     assertEquals(instance.get(1).toNumber().intValue(), 67);
   }
 
-  @Test(expectedExceptions = PyIndexError.class)
+  @Test(expectedExceptions = IndexOutOfBoundsException.class)
   public void testRemoveOutOfBoundsThrows()
   {
     PyByteArray instance = context.bytearrayFromHex("41");
@@ -202,7 +201,7 @@ public class PyByteArrayNGTest extends PyTestHarness
     assertEquals(instance.get(1).toNumber().intValue(), 90);
   }
 
-  @Test(expectedExceptions = PyIndexError.class)
+  @Test(expectedExceptions = IndexOutOfBoundsException.class)
   public void testSetOutOfBoundsThrows()
   {
     PyByteArray instance = context.bytearrayFromHex("41");

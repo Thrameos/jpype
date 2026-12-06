@@ -544,3 +544,31 @@ class TestPyBuiltInSuite(common.JPypeTestCase):
         # (10 + 5) * 2 = 30
         self.assertEqual(int(j_result), 30)
 
+
+    def testSubinterfaceMethodsWin(self):
+        # A Python list matches PyList, then the interfaces PyList extends;
+        # where their tables both name a method, PyList's own is used.
+        own = _jpype._methods[JClass("python.lang.PyList")]
+        inherited = _jpype._methods[JClass("python.lang.PySequence")]
+
+        def mine(x):
+            pass
+
+        def theirs(x):
+            pass
+
+        class MyList(list):
+            pass
+
+        key = ".probeOrderTest"
+        saved = dict(_jpype._cache_methods)
+        own[key] = mine
+        inherited[key] = theirs
+        _jpype._cache_methods.clear()
+        try:
+            self.assertIs(_jpype.probe(MyList())[1][key], mine)
+        finally:
+            del own[key]
+            del inherited[key]
+            _jpype._cache_methods.clear()
+            _jpype._cache_methods.update(saved)

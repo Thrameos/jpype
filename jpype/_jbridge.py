@@ -127,6 +127,7 @@ def initialize():
     _PyMutableSet = JClass("python.lang.PyMutableSet")
     _PyCombinable = JClass("python.lang.PyCombinable")
     _RuntimeException = JClass("java.lang.RuntimeException")
+    _IndexOutOfBounds = JClass("java.lang.IndexOutOfBoundsException")
 
     # Attribute helpers
     def _attr(name):
@@ -169,6 +170,35 @@ def initialize():
     def _delitem_return(x, k):
         out = x[k]
         del x[k]
+        return out
+
+    # Java's List contract for an int index: no counting from the end and
+    # no clamping; out of range is IndexOutOfBoundsException.  Other keys
+    # (slices from the PySubscript overloads) keep Python's meaning.
+    def _check_index(x, i, extra=0):
+        if isinstance(i, int):
+            n = len(x) + extra
+            if i < 0 or i >= n:
+                raise _IndexOutOfBounds("Index %d out of bounds for length %d" % (i, len(x)))
+
+    def _seq_get(x, i):
+        _check_index(x, i)
+        return x[i]
+
+    def _seq_set(x, i, v):
+        _check_index(x, i)
+        out = x[i]
+        x[i] = v
+        return out
+
+    def _seq_del(x, i):
+        _check_index(x, i)
+        del x[i]
+
+    def _seq_remove(x, i):
+        _check_index(x, i)
+        out = x[i]
+        del x[i]
         return out
 
     def _setitem_return(x, k, v):
@@ -284,7 +314,7 @@ def initialize():
         "bytesFromHex": lambda s: bytes.fromhex(str(s)),
         "call": _call,
         "contains": lambda x,v: v in x,
-        "delitemByIndex": _delitem,
+        "delitemByIndex": _seq_del,
         "delitemByObject": _delitem,
         "delattrReturn": _delattr_return,
         "popItem": lambda x: x.popitem(),
@@ -300,7 +330,7 @@ def initialize():
         "getattr": lambda x,s: getattr(x, str(s)),
         "getitemMappingObject": lambda x,i: x[i],
         "getitemMappingString": lambda x,s: x[str(s)],
-        "getitemSequence": lambda x,i: x[i],
+        "getitemSequence": _seq_get,
         "hasattrString": lambda x,s: hasattr(x, str(s)),
         "isCallable": _is_callable,
         "isSame": lambda x, y: x is y,
@@ -356,7 +386,7 @@ def initialize():
         "setitemFromObject": _setitem_from_object,
         "setitemFromString": _setitem_str,
         "setitemMapping": _setitem,
-        "setitemSequence": _setitem_return,
+        "setitemSequence": _seq_set,
         "slice": _slice_dispatch,
         "str": str,
         "teeIterator": _tee_iterator,
@@ -569,8 +599,6 @@ def initialize():
     def _format_using_mapping(x, mapping):
         return x.format_map(mapping)
 
-    _IndexOutOfBounds = JClass("java.lang.IndexOutOfBoundsException")
-
     def _get_code_point_at(x, i):
         # Java's contract, as String.codePointAt: no counting from the end.
         if i < 0 or i >= len(x):
@@ -708,21 +736,9 @@ def initialize():
         if len(args)==1:
             x.append(args[0])
             return True
+        _check_index(x, args[0], 1)
         x.insert(args[0], args[1])
         return None
-
-    def _c_remove_index(x, i):
-        try:
-            return x.pop(i)
-        except (IndexError, KeyError):
-            raise IndexError("Index out of range")
-
-    def _c_set(x, i, v):
-        if i<0:
-            raise ValueError()
-        out = x[i]
-        x[i] = v
-        return out
 
     def _membership(c):
         # Returns a membership test for the elements of c.  Hash-based when
@@ -761,6 +777,7 @@ def initialize():
         return changed
 
     def _c_insert_all(x, i, c):
+        _check_index(x, i, 1)
         # Snapshot first: c may be x itself (list.addAll(i, list)).
         for j, v in enumerate(list(c)):
             x.insert(i + j, v)
@@ -788,9 +805,9 @@ def initialize():
 
     _PySequenceMethods: MutableMapping[str, Callable] = {
         ".indexOf": _indexof,
-        ".remove": _delitem_return,
-        ".set": _setitem_return,
-        ".setAny": _setitem_return,
+        ".remove": _seq_remove,
+        ".set": _seq_set,
+        ".setAny": _seq_set,
     }
 
     _PyListMethods: MutableMapping[str, Callable] = {
@@ -801,14 +818,14 @@ def initialize():
         ".contains": lambda x,v: v in x,
         ".containsAll": _contains_all,
         ".extend": list.extend,
-        ".get": lambda x,i: x[i],
+        ".get": _seq_get,
         ".indexOf": _indexof,
         ".insert": _c_insert_all,
-        ".remove": _c_remove_index,
+        ".remove": _seq_remove,
         ".removeAll": _removeall,
         ".retainAll": _retainall,
-        ".set": _c_set,
-        ".setAny": _setitem,
+        ".set": _seq_set,
+        ".setAny": _seq_set,
         ".size": len,
         ".subList": lambda x,s,e: x[s:e],
     }
@@ -816,7 +833,7 @@ def initialize():
     _PyTupleMethods = {
         ".contains": lambda x,v: v in x,
         ".containsAll": _contains_all,
-        ".get": lambda x,i: x[i],
+        ".get": _seq_get,
         ".indexOf": _indexof,
         ".size": len,
         ".subList": lambda x,s,e: x[s:e],
