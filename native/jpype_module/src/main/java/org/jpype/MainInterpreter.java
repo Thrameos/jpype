@@ -436,7 +436,10 @@ public class MainInterpreter implements Interpreter
     } finally
     {
       if (launched == null)
+      {
         terminated = true;
+        backend = null;
+      }
     }
     if (launched == null)
       throw new IllegalStateException("Python interpreter failed to launch");
@@ -485,6 +488,26 @@ public class MainInterpreter implements Interpreter
     close(EXIT_WAIT_MILLIS);
   }
 
+  // Held for the whole of a close, so a second close waits for the first
+  // rather than refusing calls the first one's shutdown hooks still make.
+  private final java.util.concurrent.locks.ReentrantLock closeLock = new java.util.concurrent.locks.ReentrantLock();
+
+  /**
+   * The context of a main interpreter started by {@link #start}, or null
+   * if Python started this JVM (or nothing has started Python yet).
+   *
+   * @throws IllegalStateException if it has been closed.
+   */
+  NativeContext nativeContext()
+  {
+    synchronized (this)
+    {
+      if (terminated)
+        throw new IllegalStateException("Python interpreter is closed");
+      return active ? context : null;
+    }
+  }
+
   private void close(long waitMillis)
   {
     NativeContext ctx;
@@ -494,19 +517,61 @@ public class MainInterpreter implements Interpreter
         return;
       ctx = this.context;
     }
-    for (SubInterpreter sub : SubInterpreter.open())
-      sub.close(waitMillis);
-    // Shutdown hooks registered from Python may still call Python.
-    ctx.runShutdownHooks();
-    if (!ctx.quiesce(waitMillis))
+    // Refuse before changing anything.
+    ctx.checkNotInCall();
+    SubInterpreter.checkNotInCall();
+    try
     {
-      LOGGER.severe("Calls into Python did not return in time; exiting without finalizing Python.");
+      if (waitMillis > 0)
+      {
+        if (!closeLock.tryLock(waitMillis, java.util.concurrent.TimeUnit.MILLISECONDS))
+        {
+          LOGGER.severe("Python is still being closed; exiting without waiting for it.");
+          return;
+        }
+      } else
+        closeLock.lock();
+    } catch (InterruptedException ex)
+    {
+      Thread.currentThread().interrupt();
       return;
     }
-    synchronized (this)
+    try
     {
-      if (!terminated)
-        closeQuiesced();
+      synchronized (this)
+      {
+        if (terminated)
+          return;
+      }
+      List<SubInterpreter> subs = SubInterpreter.open();
+      for (SubInterpreter sub : subs)
+        sub.close(waitMillis);
+      // Shutdown hooks registered from Python may still call Python.
+      ctx.runShutdownHooks();
+      if (!ctx.quiesce(waitMillis))
+      {
+        LOGGER.severe("Calls into Python did not return in time; exiting without finalizing Python.");
+        return;
+      }
+      // Starting a subinterpreter is a call into this one, so none can
+      // start now; close any that started while the others were closing.
+      for (SubInterpreter sub : SubInterpreter.open())
+        if (!subs.contains(sub))
+          sub.close(waitMillis);
+      if (!SubInterpreter.open().isEmpty())
+      {
+        // Python cannot be finalized while a subinterpreter remains.
+        LOGGER.severe("A subinterpreter could not be closed; exiting without finalizing Python.");
+        return;
+      }
+      synchronized (this)
+      {
+        if (!terminated)
+          closeQuiesced();
+      }
+    } finally
+    {
+      closeLock.unlock();
     }
   }
 

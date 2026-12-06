@@ -590,6 +590,18 @@ public class NativeContext
   }
 
   /**
+   * Checks that the calling thread is not inside a call into this
+   * interpreter, which could not wait for the interpreter to close.
+   *
+   * @throws IllegalStateException if it is.
+   */
+  public void checkNotInCall()
+  {
+    if (callDepth.get()[0] != 0)
+      throw new IllegalStateException("Python interpreter cannot be closed from a call running in it");
+  }
+
+  /**
    * Refuses new calls into this interpreter, then waits for the calls in
    * progress to return, as {@link java.util.concurrent.ExecutorService#close()}
    * does.  An interrupt does not stop the wait; it is restored afterwards.
@@ -611,8 +623,7 @@ public class NativeContext
    */
   public boolean quiesce(long timeoutMillis)
   {
-    if (callDepth.get()[0] != 0)
-      throw new IllegalStateException("Python interpreter cannot be closed from a call running in it");
+    checkNotInCall();
     calls.getAndUpdate(v -> v | CLOSING);
     long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
     boolean interrupted = false;

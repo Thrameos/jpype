@@ -338,6 +338,185 @@ public class MainInterpreterCloseNGTest
     assertTrue(out.contains("main closed"), out);
   }
 
+  private static final String CHILD_CLOSE_INSIDE = String.join("\n",
+          "import org.jpype.*;",
+          "public class Child {",
+          "  public static void main(String[] args) throws Exception {",
+          "    MainInterpreter main = MainInterpreter.getInstance();",
+          "    main.start();",
+          "    Script script = new Script(main);",
+          "    script.exec(\"import jpype, jpype.imports, java.lang\\n\"",
+          "        + \"class Hook:\\n\"",
+          "        + \"    def run(self):\\n\"",
+          "        + \"        print('hook: ran', flush=True)\\n\"",
+          "        + \"java.lang.Runtime.getRuntime().addShutdownHook(java.lang.Thread(jpype.JProxy('java.lang.Runnable', inst=Hook())))\\n\");",
+          "    SubInterpreter sub = new SubInterpreter();",
+          "    try { sub.start(); }",
+          "    catch (RuntimeException ex) {",
+          "      if (String.valueOf(ex.getMessage()).contains(\"Subinterpreters not supported\")) { System.out.println(\"skip\"); System.exit(0); }",
+          "      throw ex;",
+          "    }",
+          "    Script subScript = new Script(sub);",
+          "    String close = \"import jpype\\n\"",
+          "        + \"try:\\n\"",
+          "        + \"    jpype.JClass('org.jpype.MainInterpreter').getInstance().close()\\n\"",
+          "        + \"    err = ''\\n\"",
+          "        + \"except Exception as e:\\n\"",
+          "        + \"    err = str(e)\\n\";",
+          "    script.exec(close);",
+          "    System.out.println(\"from main: \" + script.eval(\"err\"));",
+          "    subScript.exec(close);",
+          "    System.out.println(\"from sub: \" + subScript.eval(\"err\"));",
+          "    System.out.println(\"sub alive: \" + subScript.eval(\"1 + 1\"));",
+          "    System.out.println(\"main alive: \" + script.eval(\"2 + 2\"));",
+          "    System.out.flush();",
+          "    main.close();",
+          "    System.out.println(\"closed\");",
+          "  }",
+          "}",
+          "");
+
+  @Test(timeOut = 120000)
+  public void testCloseFromInsideChangesNothing() throws Exception
+  {
+    // A refused close leaves the subinterpreters open and the shutdown
+    // hooks for the real close.
+    String out = runChild(CHILD_CLOSE_INSIDE);
+    if (out.contains("skip"))
+      throw new org.testng.SkipException("Subinterpreters not supported");
+    assertTrue(out.contains("from main: java.lang.IllegalStateException: Python interpreter cannot be closed from a call running in it"), out);
+    assertTrue(out.contains("from sub: java.lang.IllegalStateException: Python interpreter cannot be closed from a call running in it"), out);
+    assertTrue(out.contains("sub alive: 2"), out);
+    assertTrue(out.contains("main alive: 4"), out);
+    int hook = out.indexOf("hook: ran");
+    assertTrue(hook > out.indexOf("main alive"), out);
+    assertEquals(out.indexOf("hook: ran", hook + 1), -1, out);
+    assertTrue(out.contains("closed"), out);
+  }
+
+  private static final String CHILD_START_WHILE_CLOSING = String.join("\n",
+          "import org.jpype.*;",
+          "public class Child {",
+          "  public static void main(String[] args) throws Exception {",
+          "    MainInterpreter main = MainInterpreter.getInstance();",
+          "    main.start();",
+          "    try { SubInterpreter probe = new SubInterpreter(); probe.start(); probe.close(); }",
+          "    catch (RuntimeException ex) {",
+          "      if (String.valueOf(ex.getMessage()).contains(\"Subinterpreters not supported\")) { System.out.println(\"skip\"); System.exit(0); }",
+          "      throw ex;",
+          "    }",
+          "    // The hook starts a subinterpreter while main is closing.",
+          "    new Script(main).exec(\"import jpype, jpype.imports, java.lang\\n\"",
+          "        + \"class Hook:\\n\"",
+          "        + \"    def run(self):\\n\"",
+          "        + \"        s = jpype.JClass('org.jpype.SubInterpreter')()\\n\"",
+          "        + \"        s.start()\\n\"",
+          "        + \"        print('hook: started', flush=True)\\n\"",
+          "        + \"java.lang.Runtime.getRuntime().addShutdownHook(java.lang.Thread(jpype.JProxy('java.lang.Runnable', inst=Hook())))\\n\");",
+          "    main.close();",
+          "    System.out.println(\"closed\");",
+          "    try { new SubInterpreter().start(); System.out.println(\"after: started\"); }",
+          "    catch (IllegalStateException ex) { System.out.println(\"after: \" + ex.getMessage()); }",
+          "  }",
+          "}",
+          "");
+
+  @Test(timeOut = 120000)
+  public void testSubinterpreterStartedWhileClosingIsClosed() throws Exception
+  {
+    String out = runChild(CHILD_START_WHILE_CLOSING);
+    if (out.contains("skip"))
+      throw new org.testng.SkipException("Subinterpreters not supported");
+    assertTrue(out.contains("hook: started"), out);
+    assertTrue(out.contains("closed"), out);
+    assertTrue(out.contains("after: Python interpreter is closed"), out);
+  }
+
+  private static final String CHILD_EXIT_STUCK_SUB = String.join("\n",
+          "import org.jpype.*;",
+          "public class Child {",
+          "  public static void main(String[] args) throws Exception {",
+          "    MainInterpreter.getInstance().start();",
+          "    SubInterpreter sub = new SubInterpreter();",
+          "    try { sub.start(); }",
+          "    catch (RuntimeException ex) {",
+          "      if (String.valueOf(ex.getMessage()).contains(\"Subinterpreters not supported\")) { System.out.println(\"skip\"); System.exit(0); }",
+          "      throw ex;",
+          "    }",
+          "    Script subScript = new Script(sub);",
+          "    subScript.exec(\"import threading, time\\nstarted = threading.Event()\");",
+          "    Thread busy = new Thread(() -> subScript.exec(\"started.set()\\nwhile True: time.sleep(0.05)\"));",
+          "    busy.setDaemon(true);",
+          "    busy.start();",
+          "    while (!\"True\".equals(String.valueOf(subScript.eval(\"started.is_set()\")))) Thread.sleep(10);",
+          "    System.out.println(\"exiting\");",
+          "    System.out.flush();",
+          "    System.exit(5);",
+          "  }",
+          "}",
+          "");
+
+  @Test(timeOut = 120000)
+  public void testExitWithStuckSubinterpreterDoesNotAbort() throws Exception
+  {
+    // At exit a subinterpreter whose call never returns is left open, so
+    // Python is not finalized; the JVM still exits with its own status.
+    Process p = startChild(CHILD_EXIT_STUCK_SUB);
+    try
+    {
+      String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+      assertTrue(p.waitFor(90, TimeUnit.SECONDS), out);
+      if (out.contains("skip"))
+        throw new org.testng.SkipException("Subinterpreters not supported");
+      assertTrue(out.contains("exiting"), out);
+      assertFalse(out.contains("Fatal Python error"), out);
+      assertEquals(p.exitValue(), 5, out);
+    } finally
+    {
+      p.destroyForcibly();
+    }
+  }
+
+  private static final String CHILD_CONCURRENT_CLOSE = String.join("\n",
+          "import org.jpype.*;",
+          "public class Child {",
+          "  public static void main(String[] args) throws Exception {",
+          "    MainInterpreter main = MainInterpreter.getInstance();",
+          "    main.start();",
+          "    // The hook calls Python again from a new Java thread after a while.",
+          "    new Script(main).exec(\"import jpype, jpype.imports, java.lang, time\\n\"",
+          "        + \"class Inner:\\n\"",
+          "        + \"    def run(self):\\n\"",
+          "        + \"        print('inner: ran', flush=True)\\n\"",
+          "        + \"class Hook:\\n\"",
+          "        + \"    def run(self):\\n\"",
+          "        + \"        print('hook: running', flush=True)\\n\"",
+          "        + \"        time.sleep(1)\\n\"",
+          "        + \"        t = java.lang.Thread(jpype.JProxy('java.lang.Runnable', inst=Inner()))\\n\"",
+          "        + \"        t.start()\\n\"",
+          "        + \"        t.join()\\n\"",
+          "        + \"java.lang.Runtime.getRuntime().addShutdownHook(java.lang.Thread(jpype.JProxy('java.lang.Runnable', inst=Hook())))\\n\");",
+          "    Thread first = new Thread(main::close);",
+          "    first.start();",
+          "    Thread.sleep(300);",
+          "    main.close();",
+          "    first.join();",
+          "    System.out.println(\"closed\");",
+          "  }",
+          "}",
+          "");
+
+  @Test(timeOut = 120000)
+  public void testSecondCloseWaitsForTheFirst() throws Exception
+  {
+    // A second close does not refuse calls the first close's shutdown
+    // hooks still make.
+    String out = runChild(CHILD_CONCURRENT_CLOSE);
+    assertTrue(out.contains("hook: running"), out);
+    assertTrue(out.contains("inner: ran"), out);
+    assertTrue(out.contains("closed"), out);
+  }
+
   private static final String CHILD_CONCURRENT_SUBS = String.join("\n",
           "import org.jpype.*;",
           "import java.util.*;",

@@ -62,6 +62,18 @@ public class SubInterpreter implements Interpreter
   }
 
   /**
+   * Checks that the calling thread is not inside a call into any open
+   * subinterpreter.
+   */
+  static void checkNotInCall()
+  {
+    for (SubInterpreter sub : OPEN)
+      sub.context.checkNotInCall();
+  }
+
+  private final java.util.concurrent.locks.ReentrantLock closeLock = new java.util.concurrent.locks.ReentrantLock();
+
+  /**
    * Python object used to signal interpreter shutdown.
    */
   public PyObject stop = null;
@@ -175,11 +187,17 @@ public class SubInterpreter implements Interpreter
     if (backend != null)
       return;
 
+    // Starting one is a call into the main interpreter, refused once that
+    // is closing: it cannot finalize while a subinterpreter remains.
+    NativeContext mainContext = MainInterpreter.getInstance().nativeContext();
+    if (mainContext != null)
+      mainContext.enterCall();
     try
     {
       this.context = NativeLauncherControl.startSubInterpreter(this,
               useMainObmalloc, allowFork, allowExec, allowThreads,
               allowDaemonThreads, checkMultiInterpExtensions, ownGil);
+      OPEN.add(this);
     } catch (RuntimeException | Error ex)
     {
       // The interpreter was ended; forget what its startup set, so this
@@ -190,8 +208,11 @@ public class SubInterpreter implements Interpreter
       installer = null;
       stop = null;
       throw ex;
+    } finally
+    {
+      if (mainContext != null)
+        mainContext.exitCall();
     }
-    OPEN.add(this);
 
     // Control is back on the Java thread here. Confirm the launch didn't
     // leave the subinterpreter's GIL held on the calling thread.
@@ -227,18 +248,46 @@ public class SubInterpreter implements Interpreter
         return;
       ctx = this.context;
     }
-    // Shutdown hooks registered from Python may still call Python.
-    ctx.runShutdownHooks();
-    if (!ctx.quiesce(waitMillis))
+    // Refuse before changing anything.
+    ctx.checkNotInCall();
+    try
     {
-      LOGGER.severe("Calls into the subinterpreter did not return in time; leaving it open.");
+      if (waitMillis > 0)
+      {
+        if (!closeLock.tryLock(waitMillis, java.util.concurrent.TimeUnit.MILLISECONDS))
+        {
+          LOGGER.severe("The subinterpreter is still being closed; leaving it open.");
+          return;
+        }
+      } else
+        closeLock.lock();
+    } catch (InterruptedException ex)
+    {
+      Thread.currentThread().interrupt();
       return;
     }
-    synchronized (this)
+    try
     {
-      if (terminated)
+      synchronized (this)
+      {
+        if (terminated)
+          return;
+      }
+      // Shutdown hooks registered from Python may still call Python.
+      ctx.runShutdownHooks();
+      if (!ctx.quiesce(waitMillis))
+      {
+        LOGGER.severe("Calls into the subinterpreter did not return in time; leaving it open.");
         return;
-      closeQuiesced();
+      }
+      synchronized (this)
+      {
+        if (!terminated)
+          closeQuiesced();
+      }
+    } finally
+    {
+      closeLock.unlock();
     }
   }
 
