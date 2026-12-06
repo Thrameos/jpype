@@ -132,6 +132,8 @@ public:
 		JPClassList cl;
 		cl.push_back(cls);
 		self->m_Proxy = new JPProxyFunctional(*(match.frame), self, cl);
+		// A Python callable as a functional interface: varargs spread.
+		self->m_Proxy->m_Spread = true;
 		self->m_Target = match.object;
 		self->m_Dispatch = match.object;
 		Py_INCREF(self->m_Target);

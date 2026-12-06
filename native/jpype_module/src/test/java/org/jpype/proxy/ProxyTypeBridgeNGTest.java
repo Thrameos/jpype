@@ -79,7 +79,7 @@ public class ProxyTypeBridgeNGTest extends PyTestHarness
     {
       Runnable.class
     });
-    ProxyInstance handler = new ProxyInstance(type, 424242L);
+    ProxyInstance handler = new ProxyInstance(type, 424242L, false);
     Object proxy = Proxy.newProxyInstance(
             ProxyTypeBridgeNGTest.class.getClassLoader(),
             new Class<?>[]
@@ -106,7 +106,7 @@ public class ProxyTypeBridgeNGTest extends PyTestHarness
     {
       Runnable.class
     });
-    ProxyInstance handler = new ProxyInstance(type, 555555L);
+    ProxyInstance handler = new ProxyInstance(type, 555555L, false);
     assertSame(handler.getType(), type);
   }
 

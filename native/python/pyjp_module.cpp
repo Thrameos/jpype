@@ -1025,6 +1025,36 @@ static PyObject* PyJPModule_isPackage(PyObject *module, PyObject *pkg)
 /** Code to determine what interfaces are required based on the
  * dunder methods.
  */
+/**
+ * Marks a JProxy as the reverse bridge's view of a Python object (the
+ * Backend, the SPI mini-backends): Java varargs reach Python spread.  Must
+ * be called before the proxy is first passed to Java.
+ */
+static PyObject* module_spread_varargs(PyObject *module, PyObject *obj)
+{
+	JP_PY_TRY("spreadVarargs");
+	PyJPModuleState* st = PyJPModule_getState(module);
+	if (st == nullptr)
+	{
+		PyErr_SetString(PyExc_RuntimeError, "JPype module state is not available");
+		return nullptr;
+	}
+	JPProxy *proxy = PyJPProxy_getJPProxy(st, obj);
+	if (proxy == nullptr)
+	{
+		PyErr_SetString(PyExc_TypeError, "a JProxy is required");
+		return nullptr;
+	}
+	if (proxy->m_Ref != nullptr)
+	{
+		PyErr_SetString(PyExc_RuntimeError, "proxy was already passed to Java");
+		return nullptr;
+	}
+	proxy->m_Spread = true;
+	Py_RETURN_NONE;
+	JP_PY_CATCH(nullptr);
+}
+
 static PyObject* module_probe(PyObject *module, PyObject *obj)
 {
 	JP_PY_TRY("probe");
@@ -1395,6 +1425,7 @@ static PyMethodDef moduleMethods[] = {
 #endif
 	{"examine", (PyCFunction) examine, METH_O, ""},
 	{"probe", (PyCFunction) module_probe, METH_O, ""},
+	{"_spread_varargs", (PyCFunction) module_spread_varargs, METH_O, ""},
 	{"pyobject", (PyCFunction) module_pyobject, METH_VARARGS, ""},
 
 	// sentinel

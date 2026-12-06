@@ -156,4 +156,19 @@ public class PyFrozenSetNGTest extends PyTestHarness
     assertNull(result2[2]);
   }
 
+
+  @Test
+  public void testOperationsTakeAnyNumberOfOperands()
+  {
+    java.util.List<Integer> a = java.util.Arrays.asList(1, 2);
+    java.util.List<Integer> b = java.util.Arrays.asList(2, 3, 5);
+    PyFrozenSet set = (PyFrozenSet) context.eval("frozenset({1, 2, 3, 4})");
+    assertEquals(set.union(a, b).toString(), "frozenset({1, 2, 3, 4, 5})");
+    assertEquals(set.union().toString(), "frozenset({1, 2, 3, 4})");
+    assertEquals(set.difference(a, b).toString(), "frozenset({4})");
+    assertEquals(set.intersection(a, b).toString(), "frozenset({2})");
+    assertEquals(set.symmetricDifference(a, b).toString(), "frozenset({2, 4, 5})");
+    assertEquals(set.symmetricDifference().toString(), "frozenset({1, 2, 3, 4})");
+    assertEquals(set.size(), 4);
+  }
 }

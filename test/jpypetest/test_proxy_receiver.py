@@ -354,3 +354,41 @@ class JavaProxyTestCase(common.JPypeTestCase):
                 self.assertEqual(result.getDeclaringClass(), expected[key].class_)
                 self.assertEqual(result.getReturnType(), method.getReturnType())
         self.assertEqual(found, set(expected))
+
+
+class VarArgsKindTestCase(common.JPypeTestCase):
+    """Python implementing a Java interface receives the varargs array as
+    Java passes it; the reverse bridge's view of a Python object (the
+    Backend, mini-backends) receives them spread."""
+
+    def setUp(self):
+        common.JPypeTestCase.setUp(self)
+        self.SC = JClass("jpype.proxy.SpreadCalls")
+
+    def testImplementingReceivesArray(self):
+        proxy = self.SC @ JProxy(self.SC, dict={
+            "count": lambda values: len(values),
+            "join": lambda first, rest: "-".join(str(s) for s in [first, *rest]),
+        })
+        self.assertEqual(proxy.count(1, 2, 3), 3)
+        self.assertEqual(proxy.count(), 0)
+        self.assertEqual(proxy.join("a", "b", "c"), "a-b-c")
+        self.assertEqual(proxy.join("a"), "a")
+
+    def testReverseViewReceivesSpread(self):
+        proxy = JProxy(self.SC, dict={
+            "count": lambda *values: len(values),
+            "join": lambda first, *rest: "-".join(str(s) for s in (first,) + rest),
+        })
+        _jpype._spread_varargs(proxy)
+        proxy = self.SC @ proxy
+        self.assertEqual(proxy.count(1, 2, 3), 3)
+        self.assertEqual(proxy.count(), 0)
+        self.assertEqual(proxy.join("a", "b", "c"), "a-b-c")
+        self.assertEqual(proxy.join("a"), "a")
+
+    def testSpreadOnlyBeforeFirstUse(self):
+        proxy = JProxy(self.SC, dict={"count": lambda *v: len(v)})
+        self.SC @ proxy
+        with self.assertRaises(RuntimeError):
+            _jpype._spread_varargs(proxy)

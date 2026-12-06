@@ -43,6 +43,12 @@ public:
 	}
 
 	PyJPProxy*    m_Instance;
+	// A Java interface laid over a Python object (a callable converted to a
+	// functional interface, a backend): Python receives varargs spread.
+	// Interfaces extending PyObject spread too (decided in Java).  Otherwise
+	// Python implements the interface and receives the varargs array as
+	// Java passes it.
+	bool          m_Spread = false;
 	jref          m_ProxyType;
 	JPClassList   m_InterfaceClasses;
 	jweak         m_Ref;

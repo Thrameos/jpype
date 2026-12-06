@@ -990,37 +990,38 @@ def initialize():
         s.add(v)
         return len(s) != before
 
-    # NOTE: PySet/PyFrozenSet declare their multi-set operations as Java
-    # varargs (Collection<?>... set). When called with exactly one argument
-    # (the overwhelmingly common case, e.g. `a.difference(b)`), the bridge
-    # delivers that argument directly as `v` rather than wrapped in an
-    # array - so these lambdas must NOT unpack `v`'s own elements via
-    # `tuple(v)` (that was a real bug: it silently discarded the intended
-    # operand and fell through to Python's iterable-of-characters behavior
-    # on the operand's own contents). Multiple varargs arguments are not
-    # exercised anywhere in this codebase; if that path is added later it
-    # will need its own handling here.
+    # PySet/PyFrozenSet declare their multi-set operations as Java varargs
+    # (Collection<?>... set); the bridge spreads them, so each operand
+    # arrives as its own argument, as Python's set methods take them.
+    # symmetric_difference takes one operand, so several are applied in
+    # turn.
+    def _symmetric_difference(x, *others):
+        out = x.copy()
+        for other in others:
+            out = out.symmetric_difference(other)
+        return out
+
     _PySetMethods = {
         ".add": _set_add,
         ".addAny": _set_add_any,
         ".clear": set.clear,
         ".contains": lambda x,v: v in x,
         ".copy": set.copy,
-        ".difference": lambda x,v: x.difference(v),
-        ".differenceUpdate": lambda x,v: x.difference_update(v),
+        ".difference": lambda x,*v: x.difference(*v),
+        ".differenceUpdate": lambda x,*v: x.difference_update(*v),
         ".discard": set.discard,
-        ".intersection": lambda x,v: x.intersection(v),
-        ".intersectionUpdate": lambda x,s: x.intersection_update(s),
+        ".intersection": lambda x,*v: x.intersection(*v),
+        ".intersectionUpdate": lambda x,*v: x.intersection_update(*v),
         ".isDisjoint": set.isdisjoint,
         ".isSubset": set.issubset,
         ".isSuperset": set.issuperset,
         ".size": len,
         ".pop": set.pop,
-        ".symmetricDifference": lambda x,s: x.symmetric_difference(s),
+        ".symmetricDifference": _symmetric_difference,
         ".symmetricDifferenceUpdate": lambda x,s: x.symmetric_difference_update(s),
         ".toList": list,
-        ".union": lambda x,s: x.union(s),
-        ".unionUpdate": lambda x,s: x.update(s),
+        ".union": lambda x,*v: x.union(*v),
+        ".unionUpdate": lambda x,*v: x.update(*v),
         ".update": set.update,
     }
     def _mset_add(x, v):
@@ -1069,14 +1070,14 @@ def initialize():
     _PyFrozenSetMethods: MutableMapping[str, Callable] = {
         ".contains": lambda x,v: v in x,
         ".copy": frozenset.copy,
-        ".difference": lambda x,v: x.difference(v),
-        ".intersection": lambda x,v: x.intersection(v),
+        ".difference": lambda x,*v: x.difference(*v),
+        ".intersection": lambda x,*v: x.intersection(*v),
         ".isDisjoint": frozenset.isdisjoint,
         ".isSubset": frozenset.issubset,
         ".isSuperset": frozenset.issuperset,
         ".size": len,
-        ".symmetricDifference": lambda x,s: x.symmetric_difference(s),
-        ".union": lambda x,v: x.union(v),
+        ".symmetricDifference": _symmetric_difference,
+        ".union": lambda x,*v: x.union(*v),
     }
 
 
@@ -1130,7 +1131,10 @@ def initialize():
     bridge = _jpype.interpreter()
     Backend = JClass("org.jpype.Backend")
 
-    backend = Backend@JProxy(Backend, dict=_PyJPBackendMethods)
+    backend = JProxy(Backend, dict=_PyJPBackendMethods)
+    # The reverse bridge's view of Python: varargs arrive spread.
+    _jpype._spread_varargs(backend)
+    backend = Backend@backend
 
     #############################################################################
     # Populate the concrete dictionaries (created as placeholders in _core.py)
@@ -1269,7 +1273,10 @@ def initialize():
         exec(str(methodsSource), ns)
         methods = ns["METHODS"]
         iface = JClass(str(javaInterface))
-        proxy = iface@JProxy(iface, dict=methods)
+        proxy = JProxy(iface, dict=methods)
+        # The reverse bridge's view of Python: varargs arrive spread.
+        _jpype._spread_varargs(proxy)
+        proxy = iface@proxy
         # Registered on this interpreter's NativeContext (not a JVM-wide
         # static) so a second interpreter in the same JVM can't see or
         # clobber this one's mini-backends.

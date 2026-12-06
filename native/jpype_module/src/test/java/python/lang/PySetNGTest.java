@@ -305,4 +305,25 @@ public class PySetNGTest extends PyTestHarness
     assertEquals(set.parallelStream().count(), 3);
   }
 
+
+  @Test
+  public void testOperationsTakeAnyNumberOfOperands()
+  {
+    java.util.List<Integer> a = java.util.Arrays.asList(1, 2);
+    java.util.List<Integer> b = java.util.Arrays.asList(2, 3, 5);
+    PySet set = (PySet) context.eval("{1, 2, 3, 4}");
+    assertEquals(set.union(a, b).toString(), "{1, 2, 3, 4, 5}");
+    assertEquals(set.union().toString(), "{1, 2, 3, 4}");
+    assertEquals(set.difference(a, b).toString(), "{4}");
+    assertEquals(set.intersection(a, b).toString(), "{2}");
+    assertEquals(set.symmetricDifference(a, b).toString(), "{2, 4, 5}");
+    assertEquals(set.symmetricDifference().toString(), "{1, 2, 3, 4}");
+    assertEquals(set.size(), 4);
+    set.differenceUpdate(a, java.util.Arrays.asList(4));
+    assertEquals(set.toString(), "{3}");
+    set.unionUpdate(a, b);
+    assertEquals(set.toString(), "{1, 2, 3, 5}");
+    set.intersectionUpdate(a, b);
+    assertEquals(set.toString(), "{2}");
+  }
 }

@@ -15,11 +15,18 @@ public class ProxyInstance implements InvocationHandler
 
   private final ProxyType type;
   final long instance; // JPProxy*
+  // A Java interface laid over a Python object spreads varargs (and splits
+  // off a trailing PyKwArgs): interfaces extending PyObject, a Python
+  // callable converted to a functional interface, and the backends.  Python
+  // implementing a Java interface receives the varargs array as one
+  // argument, as Java passes it.
+  private final boolean spread;
 
-  public ProxyInstance(ProxyType type, long instance)
+  public ProxyInstance(ProxyType type, long instance, boolean spread)
   {
     this.type = type;
     this.instance = instance;
+    this.spread = spread || type.isPythonView();
   }
 
   public ProxyType getType()
@@ -74,20 +81,23 @@ public class ProxyInstance implements InvocationHandler
     if (args != null)
     {
       posCount = args.length;
-      if (method.isVarArgs() && posCount > 0 && args[posCount - 1] instanceof Object[])
+      Object tail = posCount > 0 ? args[posCount - 1] : null;
+      if (spread && method.isVarArgs() && tail != null && tail.getClass().isArray())
       {
-        // Reflect.Proxy packs the varargs tail into a single Object[]
-        // element; unpack it so a caller-supplied PyKwArgs (always the
-        // last variadic element) can be found and spliced out below.
-        Object[] varargs = (Object[]) args[posCount - 1];
+        // Reflect.Proxy packs the varargs tail into a single array element;
+        // unpack it (primitive arrays too) so a caller-supplied PyKwArgs
+        // (always the last variadic element) can be found and spliced out
+        // below.
+        int count = java.lang.reflect.Array.getLength(tail);
         int fixedCount = posCount - 1;
-        posCount = fixedCount + varargs.length;
+        posCount = fixedCount + count;
         flat = new Object[posCount];
         System.arraycopy(args, 0, flat, 0, fixedCount);
-        System.arraycopy(varargs, 0, flat, fixedCount, varargs.length);
+        for (int i = 0; i < count; ++i)
+          flat[fixedCount + i] = java.lang.reflect.Array.get(tail, i);
       }
 
-      if (posCount > 0 && flat[posCount - 1] instanceof PyKwArgs)
+      if (spread && posCount > 0 && flat[posCount - 1] instanceof PyKwArgs)
       {
         PyKwArgs kw = (PyKwArgs) flat[posCount - 1];
         posCount--;

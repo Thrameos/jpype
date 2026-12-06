@@ -255,14 +255,24 @@ public final class ProxyType
     }
   }
 
+  /**
+   * Whether the interfaces describe a Python object (extend PyObject).
+   *
+   * @return true if they do.
+   */
+  boolean isPythonView()
+  {
+    return mangle;
+  }
+
   public MethodDescriptor getMethodDescriptor(Method method)
   {
     return methodCache.get(method);
   }
 
-  public Object newInstance(long instance)
+  public Object newInstance(long instance, boolean spread)
   {
-    ProxyInstance handler = new ProxyInstance(this, instance);
+    ProxyInstance handler = new ProxyInstance(this, instance, spread);
     Object proxy = Proxy.newProxyInstance(cl, interfaces, handler);
     context.getReferenceQueue().registerRef(proxy, instance, cleanup);
     return proxy;

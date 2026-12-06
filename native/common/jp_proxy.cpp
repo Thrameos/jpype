@@ -435,8 +435,9 @@ jvalue JPProxy::getProxy(JPJavaFrame& frame)
 		Py_INCREF(m_Instance);
 		try
 		{
-			jvalue v[1];
+			jvalue v[2];
 			v[0].j = (jlong) this;
+			v[1].z = m_Spread;
 			instance = frame.CallObjectMethodA(frame.retrieveGlobal(m_ProxyType),
 					frame.getContext()->m_ProxyType_newInstanceID, v);
 			m_Ref = frame.NewWeakGlobalRef(instance);

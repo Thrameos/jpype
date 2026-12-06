@@ -765,7 +765,7 @@ void JPContext::initializeResources(JNIEnv* env, bool interrupt)
 	m_ProxyTypeClass = (jclass) frame.NewGlobalRef(proxyTypeClass);
 
 	// 5. Look up ProxyType instance and utility methods
-	m_ProxyType_newInstanceID = frame.GetMethodID(proxyTypeClass, "newInstance", "(J)Ljava/lang/Object;");
+	m_ProxyType_newInstanceID = frame.GetMethodID(proxyTypeClass, "newInstance", "(JZ)Ljava/lang/Object;");
 
 	m_ProxyType_UnwrapPythonExceptionID = frame.GetStaticMethodID(
 		proxyTypeClass,
