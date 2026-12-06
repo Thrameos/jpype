@@ -146,3 +146,30 @@ class ProxyMangleCompletenessTestCase(common.JPypeTestCase):
         # PyObject-descended interfaces rather than silently checking zero
         # (e.g. because _jpype._methods keys stopped being JClass objects).
         self.assertGreater(checked, 10)
+
+
+class LazyRegistrationTestCase(common.JPypeTestCase):
+
+    def testFailedRegistrationKeepsSiblings(self):
+        # Two classes in one module registered lazily; the first names an
+        # interface that does not exist.  Its error is raised, and the
+        # other class is still registered.
+        import sys
+        import types
+        mod = types.ModuleType("jpype_lazy_siblings")
+        exec("class Broken: pass\nclass Good: pass\n", mod.__dict__)
+        sys.modules[mod.__name__] = mod
+        try:
+            _jpype._lazy_pending[mod.__name__] = {
+                "Broken": ("no.such.Interface", "METHODS = {}"),
+                "Good": ("java.util.RandomAccess", "METHODS = {}"),
+            }
+            with self.assertRaises(Exception):
+                _jpype._cache[mod.Good]
+            self.assertNotIn(mod.__name__, _jpype._lazy_pending)
+            self.assertIn(mod.Good, _jpype._concrete)
+            self.assertNotIn(mod.Broken, _jpype._concrete)
+        finally:
+            _jpype._lazy_pending.pop(mod.__name__, None)
+            _jpype._concrete.pop(mod.Good, None)
+            sys.modules.pop(mod.__name__, None)

@@ -21,6 +21,7 @@ import atexit
 import os
 from pathlib import Path
 import sys
+import threading
 import typing
 import weakref
 
@@ -760,13 +761,29 @@ class _LazyCache(weakref.WeakKeyDictionary):
         try:
             return weakref.WeakKeyDictionary.__getitem__(self, type_)
         except KeyError:
-            pending = _jpype._lazy_pending
-            if pending:
-                for modname in {c.__module__ for c in type_.__mro__} & pending.keys():
-                    for clsname, (javaInterface, methodsSource) in pending.pop(modname).items():
-                        _jbridge._installer_register_class(modname, clsname, javaInterface, methodsSource)
+            if _jpype._lazy_pending:
+                # Held while registering, so another thread that misses
+                # meanwhile waits for the registrations instead of finding
+                # them already taken from the pending list but not yet made.
+                with _lazy_lock:
+                    pending = _jpype._lazy_pending
+                    for modname in {c.__module__ for c in type_.__mro__} & pending.keys():
+                        # One class that fails to register must not cost
+                        # the others in its module their registration; the
+                        # first failure is raised once they are done.
+                        error = None
+                        for clsname, (javaInterface, methodsSource) in pending.pop(modname).items():
+                            try:
+                                _jbridge._installer_register_class(modname, clsname, javaInterface, methodsSource)
+                            except Exception as ex:
+                                if error is None:
+                                    error = ex
+                        if error is not None:
+                            raise error
             raise
 
+
+_lazy_lock = threading.RLock()
 
 # Dictionary of Type to Tuple(Interface[], Dict)
 _jpype._cache = _LazyCache()
