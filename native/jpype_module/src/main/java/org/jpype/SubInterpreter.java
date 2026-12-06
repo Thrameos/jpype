@@ -175,9 +175,22 @@ public class SubInterpreter implements Interpreter
     if (backend != null)
       return;
 
-    this.context = NativeLauncherControl.startSubInterpreter(this,
-            useMainObmalloc, allowFork, allowExec, allowThreads,
-            allowDaemonThreads, checkMultiInterpExtensions, ownGil);
+    try
+    {
+      this.context = NativeLauncherControl.startSubInterpreter(this,
+              useMainObmalloc, allowFork, allowExec, allowThreads,
+              allowDaemonThreads, checkMultiInterpExtensions, ownGil);
+    } catch (RuntimeException | Error ex)
+    {
+      // The interpreter was ended; forget what its startup set, so this
+      // one reads as never started.
+      backend = null;
+      context = null;
+      builtin = null;
+      installer = null;
+      stop = null;
+      throw ex;
+    }
     OPEN.add(this);
 
     // Control is back on the Java thread here. Confirm the launch didn't

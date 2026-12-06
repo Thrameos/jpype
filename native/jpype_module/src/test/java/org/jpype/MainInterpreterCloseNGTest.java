@@ -246,6 +246,98 @@ public class MainInterpreterCloseNGTest
     assertTrue(out.contains("close: returned"), out);
   }
 
+  // Starts a subinterpreter with a configuration CPython rejects, then
+  // checks that this thread still has its own thread state in main: the
+  // threading.local value set before is still there.
+  private static final String CHILD_REJECTED_CONFIG = String.join("\n",
+          "import org.jpype.*;",
+          "import python.lang.*;",
+          "import java.lang.reflect.*;",
+          "public class Child {",
+          "  public static void main(String[] args) throws Exception {",
+          "    MainInterpreter main = MainInterpreter.getInstance();",
+          "    main.start();",
+          "    PyBuiltIn b = main.getBuiltIn();",
+          "    PyDict scope = b.getBackend().newDict();",
+          "    b.exec(\"import threading\\nL = threading.local()\\nL.x = 1\\n\", scope, scope);",
+          "    Method m = SubInterpreter.class.getDeclaredMethod(\"start\", boolean.class, boolean.class,",
+          "        boolean.class, boolean.class, boolean.class, boolean.class, boolean.class);",
+          "    m.setAccessible(true);",
+          "    try {",
+          "      m.invoke(new SubInterpreter(), false, false, false, true, false, false, true);",
+          "      System.out.println(\"started\");",
+          "    } catch (InvocationTargetException ex) {",
+          "      if (String.valueOf(ex.getCause().getMessage()).contains(\"Subinterpreters not supported\")) { System.out.println(\"skip\"); System.exit(0); }",
+          "    }",
+          "    System.out.println(\"local kept: \" + b.eval(\"hasattr(L, 'x')\", scope, scope));",
+          "    main.close();",
+          "  }",
+          "}",
+          "");
+
+  @Test(timeOut = 120000)
+  public void testRejectedSubinterpreterConfigKeepsThreadState() throws Exception
+  {
+    String out = runChild(CHILD_REJECTED_CONFIG, "--add-opens=org.jpype/org.jpype=ALL-UNNAMED");
+    if (out.contains("skip"))
+      throw new org.testng.SkipException("Subinterpreters not supported");
+    assertFalse(out.contains("started"), out);
+    assertTrue(out.contains("local kept: True"), out);
+  }
+
+  // A subinterpreter whose startup fails after its JPype context exists:
+  // a WrapperService provider, found through this thread's context class
+  // loader, throws.
+  private static final String CHILD_FAILED_START = String.join("\n",
+          "import org.jpype.*;",
+          "import java.net.*;",
+          "import java.nio.file.*;",
+          "public class Child {",
+          "  public static class Boom implements WrapperService {",
+          "    public String[] getModuleNames() { return new String[0]; }",
+          "    public String getVersion() { return \"0\"; }",
+          "    public Iterable<String> getResources() { throw new IllegalStateException(\"boom\"); }",
+          "  }",
+          "  public static void main(String[] args) throws Exception {",
+          "    MainInterpreter.getInstance().start();",
+          "    Path dir = Files.createTempDirectory(\"jpype-spi\");",
+          "    Path services = dir.resolve(\"META-INF/services\");",
+          "    Files.createDirectories(services);",
+          "    Files.write(services.resolve(\"org.jpype.WrapperService\"), \"Child$Boom\\n\".getBytes());",
+          "    ClassLoader own = Thread.currentThread().getContextClassLoader();",
+          "    SubInterpreter sub = new SubInterpreter();",
+          "    Thread.currentThread().setContextClassLoader(new URLClassLoader(new URL[]{dir.toUri().toURL()}, Child.class.getClassLoader()));",
+          "    try {",
+          "      sub.start();",
+          "      System.out.println(\"started\");",
+          "    } catch (RuntimeException ex) {",
+          "      if (String.valueOf(ex.getMessage()).contains(\"Subinterpreters not supported\")) { System.out.println(\"skip\"); System.exit(0); }",
+          "    }",
+          "    Thread.currentThread().setContextClassLoader(own);",
+          "    System.out.println(\"isStarted: \" + sub.isStarted());",
+          "    sub.close();",
+          "    System.out.println(\"closed\");",
+          "    sub.start();",
+          "    System.out.println(\"restarted: \" + sub.isStarted());",
+          "    sub.close();",
+          "    MainInterpreter.getInstance().close();",
+          "    System.out.println(\"main closed\");",
+          "  }",
+          "}",
+          "");
+
+  @Test(timeOut = 120000)
+  public void testFailedSubinterpreterStartIsUndone() throws Exception
+  {
+    String out = runChild(CHILD_FAILED_START);
+    if (out.contains("skip"))
+      throw new org.testng.SkipException("Subinterpreters not supported");
+    assertFalse(out.contains("started\n"), out);
+    assertTrue(out.contains("isStarted: false"), out);
+    assertTrue(out.contains("restarted: true"), out);
+    assertTrue(out.contains("main closed"), out);
+  }
+
   private static final String CHILD_CONCURRENT_SUBS = String.join("\n",
           "import org.jpype.*;",
           "import java.util.*;",
@@ -394,6 +486,11 @@ public class MainInterpreterCloseNGTest
 
   private static Process startChild(String source, String... args) throws Exception
   {
+    return startChild(source, java.util.Collections.emptyList(), args);
+  }
+
+  private static Process startChild(String source, List<String> jvmArgs, String... args) throws Exception
+  {
     Path dir = Files.createTempDirectory("jpype-close");
     Path child = dir.resolve("Child.java");
     Files.write(child, source.getBytes(StandardCharsets.UTF_8));
@@ -407,6 +504,7 @@ public class MainInterpreterCloseNGTest
     cmd.add("--enable-native-access=org.jpype");
     cmd.add("--module-path=" + jar);
     cmd.add("--add-modules=org.jpype");
+    cmd.addAll(jvmArgs);
     for (Map.Entry<Object, Object> e : System.getProperties().entrySet())
     {
       String key = e.getKey().toString();
@@ -418,9 +516,9 @@ public class MainInterpreterCloseNGTest
     return new ProcessBuilder(cmd).redirectErrorStream(true).start();
   }
 
-  private static String runChild(String source) throws Exception
+  private static String runChild(String source, String... jvmArgs) throws Exception
   {
-    Process p = startChild(source);
+    Process p = startChild(source, java.util.Arrays.asList(jvmArgs));
     try
     {
       // Read on another thread so a hung child can't block this one.

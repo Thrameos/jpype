@@ -88,13 +88,53 @@ static void convertException(JNIEnv *env, JPBaseError& ex)
 // thread state; the calling thread is left detached.  The Java exception describing the failure is set aside while
 // the interpreter is finalized (teardown may release Java references) and
 // rethrown afterwards.
+static void callContext(JNIEnv *env, jobject javaContext, const char* method)
+{
+	jclass cls = env->GetObjectClass(javaContext);
+	jmethodID mid = env->GetMethodID(cls, method, "()V");
+	if (mid != nullptr)
+		env->CallVoidMethod(javaContext, mid);
+	env->ExceptionClear();
+	env->DeleteLocalRef(cls);
+}
+
 static void abortSubInterpreter(JNIEnv *env, PyThreadState *tstate, PyThreadState *bound)
 {
 	jthrowable pending = env->ExceptionOccurred();
 	env->ExceptionClear();
+
+	// If the Java side of the context was created, stop what it started
+	// (the reference queue thread, the native class wrappers) while the
+	// native context still exists, as close() does.  Those calls take the
+	// interpreter's GIL themselves.
+	jobject javaContext = nullptr;
+	PyObject* name = PyUnicode_FromString("_jpype");
+	PyObject* module = name != nullptr ? PyImport_GetModule(name) : nullptr;
+	Py_XDECREF(name);
+	if (module != nullptr && PyModule_Check(module))
+	{
+		auto* st = reinterpret_cast<PyJPModuleState*>(PyModule_GetState(module));
+		if (st != nullptr && st->context != nullptr && st->context->getJavaContext() != nullptr)
+			javaContext = env->NewLocalRef(st->context->getJavaContext());
+	}
+	Py_XDECREF(module);
+	PyErr_Clear();
+	if (javaContext != nullptr)
+	{
+		PyEval_SaveThread();
+		callContext(env, javaContext, "detach");
+		callContext(env, javaContext, "releaseNativeClasses");
+		PyEval_RestoreThread(tstate);
+	}
+
 	Py_EndInterpreter(tstate);
 	PyThreadState_Swap(nullptr);
 	JPPy_restoreGILStateBinding(bound);
+	if (javaContext != nullptr)
+	{
+		callContext(env, javaContext, "releaseAfterEnd");
+		env->DeleteLocalRef(javaContext);
+	}
 	if (pending != nullptr)
 		env->Throw(pending);
 	else
