@@ -36,7 +36,7 @@ import org.jpype.annotation.Bypass;
  * {@link #codePoints()}) follow the Java contract and index UTF-16 code units,
  * the same as the equivalent {@link String}. Characters outside the Basic
  * Multilingual Plane therefore count as two units. The Python-style methods
- * such as {@link #getCharacterAt(int)} index Python code points.</p>
+ * such as {@link #getCodePointAt(int)} index Python code points.</p>
  *
  */
 public interface PyString extends PyObject, CharSequence
@@ -234,12 +234,16 @@ public interface PyString extends PyObject, CharSequence
   PyString formatWith(PyTuple args, PyDict kwargs);
 
   /**
-   * Retrieves the character at the specified index.
+   * Returns the code point at the specified index, counting code points as
+   * Python does (unlike {@link #charAt(int)}, which counts UTF-16 units).
    *
-   * @param index is the index of the character to retrieve.
-   * @return the character at the specified index.
+   * @param index is the index of the code point, from 0 to the number of code
+   * points minus one.
+   * @return the code point at the specified index.
+   * @throws IndexOutOfBoundsException if the index is negative or not less
+   * than the number of code points.
    */
-  char getCharacterAt(int index);
+  int getCodePointAt(int index);
 
   /**
    * Finds the index of the last occurrence of a substring in the string. Throws

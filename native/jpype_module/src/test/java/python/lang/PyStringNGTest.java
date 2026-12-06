@@ -29,10 +29,27 @@ public class PyStringNGTest extends PyTestHarness
   }
 
   @Test
-  public void testGetCharacterAt()
+  public void testGetCodePointAt()
   {
     PyString s = context.str("hello");
-    assertEquals(s.getCharacterAt(0), 'h');
+    assertEquals(s.getCodePointAt(0), 'h');
+  }
+
+  @Test
+  public void testGetCodePointAtOutsideBmp()
+  {
+    // Code points are counted as Python counts them: the emoji is one.
+    PyString s = context.str("a\uD83D\uDE00b");
+    assertEquals(s.getCodePointAt(1), 0x1F600);
+    assertEquals(s.getCodePointAt(2), 'b');
+  }
+
+  @Test
+  public void testGetCodePointAtOutOfRange()
+  {
+    PyString s = context.str("abc");
+    assertThrows(IndexOutOfBoundsException.class, () -> s.getCodePointAt(3));
+    assertThrows(IndexOutOfBoundsException.class, () -> s.getCodePointAt(-1));
   }
 
   @Test

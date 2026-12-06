@@ -568,6 +568,14 @@ def initialize():
     def _format_using_mapping(x, mapping):
         return x.format_map(mapping)
 
+    _IndexOutOfBounds = JClass("java.lang.IndexOutOfBoundsException")
+
+    def _get_code_point_at(x, i):
+        # Java's contract, as String.codePointAt: no counting from the end.
+        if i < 0 or i >= len(x):
+            raise _IndexOutOfBounds("Index %d out of bounds for length %d" % (i, len(x)))
+        return ord(x[i])
+
     def _format_with(x, args, kwargs):
         if args is None:
             args = ()
@@ -652,7 +660,7 @@ def initialize():
         ".findSubstring": _find_substring,
         ".formatUsingMapping": _format_using_mapping,
         ".formatWith": _format_with,
-        ".getCharacterAt": lambda x,i: x[i],
+        ".getCodePointAt": _get_code_point_at,
         ".indexOfLastSubstring": _index_of_last_substring,
         ".indexOfSubstring": _index_of_substring,
         ".isAlphabetic": str.isalpha,
