@@ -360,8 +360,12 @@ public class SubInterpreterNGTest extends PyTestHarness
     sub.close();
 
     // Both would otherwise call into the native context the close freed.
+    // (When Java hosts Python the subinterpreter never had a hook; the main
+    // interpreter closes it at exit.)
     assertFalse(context.getReferenceQueue().isRunning());
-    assertFalse(Runtime.getRuntime().removeShutdownHook(hook));
+    assertNull(hookField.get(context));
+    if (hook != null)
+      assertFalse(Runtime.getRuntime().removeShutdownHook(hook));
   }
 
   @Test

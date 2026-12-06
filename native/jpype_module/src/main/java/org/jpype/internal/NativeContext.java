@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Logger;
 import java.util.logging.Level;
@@ -86,7 +87,7 @@ public class NativeContext
   // Kept so an interpreter closed before JVM exit can unregister it; the
   // hook would otherwise run against native state that no longer exists
   // and keep this context reachable for the life of the JVM.
-  private final Thread jvmShutdownHook = new Thread(() -> shutdown(), "JPype shutdown");
+  private volatile Thread jvmShutdownHook = new Thread(() -> shutdown(), "JPype shutdown");
   public static boolean freeResources = true;
   public final Reflector reflector;
 
@@ -286,12 +287,70 @@ public class NativeContext
   public void detach()
   {
     referenceQueue.stop();
+    setExitAction(null);
+  }
+
+  /**
+   * Replaces what this context does when the JVM exits.
+   *
+   * <p>
+   * By default the JVM shutdown hook tears down this context for a Python
+   * process hosting the JVM.  When Java hosts Python, the interpreter
+   * closes itself at exit instead; a subinterpreter is closed by the main
+   * interpreter and needs no hook.</p>
+   *
+   * @param action to run at JVM exit, or null for none.
+   */
+  public synchronized void setExitAction(Runnable action)
+  {
+    Thread old = jvmShutdownHook;
+    jvmShutdownHook = null;
     try
     {
-      Runtime.getRuntime().removeShutdownHook(jvmShutdownHook);
+      if (old != null)
+        Runtime.getRuntime().removeShutdownHook(old);
+      if (action != null)
+      {
+        jvmShutdownHook = new Thread(action, "JPype exit");
+        Runtime.getRuntime().addShutdownHook(jvmShutdownHook);
+      }
     } catch (IllegalStateException ex)
     {
       // The JVM is already shutting down; the hook is running or about to.
+    }
+  }
+
+  /**
+   * Runs the shutdown hooks Python code registered through
+   * {@code Runtime.addShutdownHook()}, which JPype holds so they run while
+   * Python is still available.  Each runs once.
+   */
+  public void runShutdownHooks()
+  {
+    List<Thread> hooks;
+    synchronized (shutdownHooks)
+    {
+      hooks = new ArrayList<>(shutdownHooks);
+      shutdownHooks.clear();
+    }
+    for (Thread thread : hooks)
+      thread.start();
+    for (Thread thread : hooks)
+    {
+      boolean interrupted = false;
+      while (true)
+      {
+        try
+        {
+          thread.join();
+          break;
+        } catch (InterruptedException ex)
+        {
+          interrupted = true;
+        }
+      }
+      if (interrupted)
+        Thread.currentThread().interrupt();
     }
   }
 
@@ -336,22 +395,7 @@ public class NativeContext
       }
 
       // Execute any used defined shutdown hooks registered with JPype.
-      if (!this.shutdownHooks.isEmpty())
-      {
-        for (Thread thread : this.shutdownHooks)
-        {
-          thread.start();
-        }
-        for (Thread thread : this.shutdownHooks)
-        {
-          try
-          {
-            thread.join();
-          } catch (InterruptedException ex)
-          {
-          }
-        }
-      }
+      runShutdownHooks();
 
       // Disable all future calls to proxies
       this.shutdownFlag.incrementAndGet();
@@ -425,18 +469,21 @@ public class NativeContext
   public void addShutdownHook(Thread th)
   {
     LOGGER.fine("JPype shutdown hook installed.");
-    this.shutdownHooks.add(th);
+    synchronized (shutdownHooks)
+    {
+      this.shutdownHooks.add(th);
+    }
   }
 
   public boolean removeShutdownHook(Thread th)
   {
     LOGGER.fine("JPype shutdown hook removed.");
-    if (this.shutdownHooks.contains(th))
+    synchronized (shutdownHooks)
     {
-      this.shutdownHooks.remove(th);
-      return true;
-    } else
-      return Runtime.getRuntime().removeShutdownHook(th);
+      if (this.shutdownHooks.remove(th))
+        return true;
+    }
+    return Runtime.getRuntime().removeShutdownHook(th);
   }
 
   public DynamicClassLoader getClassLoader()
@@ -532,25 +579,51 @@ public class NativeContext
    */
   public void quiesce()
   {
+    quiesce(0);
+  }
+
+  /**
+   * As {@link #quiesce()}, giving up after a time.
+   *
+   * @param timeoutMillis how long to wait, or 0 to wait until the calls
+   * return.
+   * @return true if no calls are in progress, false if the time ran out.
+   */
+  public boolean quiesce(long timeoutMillis)
+  {
     if (callDepth.get()[0] != 0)
       throw new IllegalStateException("Python interpreter cannot be closed from a call running in it");
     calls.getAndUpdate(v -> v | CLOSING);
+    long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
     boolean interrupted = false;
-    synchronized (calls)
+    try
     {
-      while (calls.get() != CLOSING)
+      synchronized (calls)
       {
-        try
+        while (calls.get() != CLOSING)
         {
-          calls.wait();
-        } catch (InterruptedException ex)
-        {
-          interrupted = true;
+          long wait = 0;
+          if (timeoutMillis > 0)
+          {
+            wait = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
+            if (wait <= 0)
+              return false;
+          }
+          try
+          {
+            calls.wait(wait);
+          } catch (InterruptedException ex)
+          {
+            interrupted = true;
+          }
         }
       }
+      return true;
+    } finally
+    {
+      if (interrupted)
+        Thread.currentThread().interrupt();
     }
-    if (interrupted)
-      Thread.currentThread().interrupt();
   }
 //</editor-fold>
 

@@ -96,6 +96,10 @@ public class SubInterpreter implements Interpreter
     this.builtin = new InterpreterBuiltIn(ctx, backend);
     stop = backend.object();
     ctx.setBuiltIn(this.builtin);
+    // When Java hosts Python, closing the main interpreter at JVM exit
+    // closes this one first; it needs no exit hook of its own.
+    if (MainInterpreter.getInstance().isJava())
+      ctx.setExitAction(null);
   }
 
   /**
@@ -198,6 +202,11 @@ public class SubInterpreter implements Interpreter
   @Override
   public void close()
   {
+    close(0);
+  }
+
+  void close(long waitMillis)
+  {
     NativeContext ctx;
     synchronized (this)
     {
@@ -205,7 +214,13 @@ public class SubInterpreter implements Interpreter
         return;
       ctx = this.context;
     }
-    ctx.quiesce();
+    // Shutdown hooks registered from Python may still call Python.
+    ctx.runShutdownHooks();
+    if (!ctx.quiesce(waitMillis))
+    {
+      LOGGER.severe("Calls into the subinterpreter did not return in time; leaving it open.");
+      return;
+    }
     synchronized (this)
     {
       if (terminated)

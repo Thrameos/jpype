@@ -142,6 +142,38 @@ public class MainInterpreterCloseNGTest
     assertTrue(out.contains("atexit: ran"), out);
   }
 
+  // The child exits the JVM without closing Python: Python is closed at
+  // exit, after the shutdown hooks Python registered.
+  private static final String CHILD_EXIT = String.join("\n",
+          "import org.jpype.*;",
+          "public class Child {",
+          "  public static void main(String[] args) throws Exception {",
+          "    MainInterpreter main = MainInterpreter.getInstance();",
+          "    main.start();",
+          "    new Script(main).exec(\"import atexit, jpype, jpype.imports, java.lang\\n\"",
+          "        + \"atexit.register(lambda: print('atexit: ran', flush=True))\\n\"",
+          "        + \"class Hook:\\n\"",
+          "        + \"    def run(self):\\n\"",
+          "        + \"        print('hook: ran', flush=True)\\n\"",
+          "        + \"hook = jpype.JProxy('java.lang.Runnable', inst=Hook())\\n\"",
+          "        + \"java.lang.Runtime.getRuntime().addShutdownHook(java.lang.Thread(hook))\\n\");",
+          "    System.exit(3);",
+          "  }",
+          "}",
+          "");
+
+  @Test(timeOut = 120000)
+  public void testExitWithoutClose() throws Exception
+  {
+    Process p = startChild(CHILD_EXIT);
+    String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+    assertTrue(p.waitFor(60, TimeUnit.SECONDS), out);
+    assertEquals(p.exitValue(), 3, out);
+    int hook = out.indexOf("hook: ran");
+    int atexit = out.indexOf("atexit: ran");
+    assertTrue(hook >= 0 && atexit > hook, out);
+  }
+
   // The JVM owns SIGINT and SIGTERM when it hosts Python: they stop it as
   // they would without Python, whether Python is running or closed.
   private static final String CHILD_SIGNAL = String.join("\n",

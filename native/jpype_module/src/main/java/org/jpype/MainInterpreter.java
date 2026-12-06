@@ -425,6 +425,8 @@ public class MainInterpreter implements Interpreter
       throw new IllegalStateException("Python interpreter failed to launch");
     this.context = launched;
     active = true;
+    // Python is closed when the JVM exits, unless close() was called first.
+    launched.setExitAction(this::closeAtExit);
     LOGGER.fine("Python launched");
 
     // Control is back on the Java thread here. Confirm the launch didn't
@@ -451,6 +453,23 @@ public class MainInterpreter implements Interpreter
   @Override
   public void close()
   {
+    close(0);
+  }
+
+  /**
+   * How long closing at JVM exit waits for calls running in Python.  Python
+   * gets no KeyboardInterrupt when the JVM owns the signals, so a call that
+   * never returns would otherwise keep the JVM from exiting.
+   */
+  private static final long EXIT_WAIT_MILLIS = 10000;
+
+  private void closeAtExit()
+  {
+    close(EXIT_WAIT_MILLIS);
+  }
+
+  private void close(long waitMillis)
+  {
     NativeContext ctx;
     synchronized (this)
     {
@@ -459,8 +478,14 @@ public class MainInterpreter implements Interpreter
       ctx = this.context;
     }
     for (SubInterpreter sub : SubInterpreter.open())
-      sub.close();
-    ctx.quiesce();
+      sub.close(waitMillis);
+    // Shutdown hooks registered from Python may still call Python.
+    ctx.runShutdownHooks();
+    if (!ctx.quiesce(waitMillis))
+    {
+      LOGGER.severe("Calls into Python did not return in time; exiting without finalizing Python.");
+      return;
+    }
     synchronized (this)
     {
       if (!terminated)
@@ -479,7 +504,8 @@ public class MainInterpreter implements Interpreter
     // hook path (NativeContext.shutdown()) also calls stop() later as a
     // backstop for resources that outlive an explicit close(); stop() must
     // therefore tolerate being called twice.
-    this.context.getReferenceQueue().stop();
+    // Also removes the JVM exit hook.
+    this.context.detach();
 
     // Same hazard as the reference queue, via a second unguarded background
     // thread: ASYNC_POOL workers can still be mid-call into the Python C API
