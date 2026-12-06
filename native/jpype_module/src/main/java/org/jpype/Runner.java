@@ -23,6 +23,7 @@ import python.lang.PyBuiltIn;
 import python.lang.PyDict;
 import python.lang.PyObject;
 import python.lang.PyString;
+import python.exceptions.PySystemExit;
 
 /**
  * Runs Python code the way the real {@code python} command line does: as a
@@ -133,7 +134,40 @@ public class Runner
    */
   public void pipInstall(String... pipArgs)
   {
-    runModule("pip", pipArgs);
+    try
+    {
+      runModule("pip", pipArgs);
+    } catch (PySystemExit ex)
+    {
+      // pip's __main__ always ends with sys.exit(); only a failure is one.
+      if (exitStatus(ex) != 0)
+        throw ex;
+    }
+  }
+
+  /**
+   * Gives the process exit status for a {@code SystemExit}, as Python does
+   * when one ends a program: {@code None} is 0, an integer is itself, and
+   * anything else is printed to {@code sys.stderr} and is 1.
+   *
+   * @param ex the {@code SystemExit} raised by Python code.
+   * @return the exit status.
+   */
+  public int exitStatus(PySystemExit ex)
+  {
+    PyBuiltIn b = interpreter.getBuiltIn();
+    PyDict scope = b.getBackend().newDict();
+    scope.putAny("_jp_exit", ex.get());
+    b.exec("import sys\n"
+            + "_jp_code = _jp_exit.code\n"
+            + "if _jp_code is None:\n"
+            + "    _jp_status = 0\n"
+            + "elif isinstance(_jp_code, int):\n"
+            + "    _jp_status = int(_jp_code)\n"
+            + "else:\n"
+            + "    print(_jp_code, file=sys.stderr, flush=True)\n"
+            + "    _jp_status = 1\n", scope, scope);
+    return Integer.parseInt(b.eval("str(_jp_status)", scope, scope).toString());
   }
 
   /**

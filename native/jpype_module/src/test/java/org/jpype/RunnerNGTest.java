@@ -27,6 +27,7 @@ import python.lang.PyDict;
 import python.lang.PyObject;
 import python.lang.PyTestHarness;
 import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertNotEquals;
 import static org.testng.Assert.fail;
 
 /**
@@ -136,22 +137,49 @@ public class RunnerNGTest extends PyTestHarness
     // Confirms the dispatch shape: pipInstall("list", ...) behaves like
     // `python -m pip list ...`. The version check is disabled so the run
     // never reaches for the network. Real pip's __main__ always calls
-    // sys.exit(), even on success - so a clean run surfaces as
-    // PySystemExit(0), not a normal return, the same SystemExit
-    // translation exercised in testSystemExitFromCommandSurfacesAsPySystemExit.
+    // sys.exit(), even on success; a run that succeeds returns normally and
+    // one that fails raises PySystemExit with pip's status.
     if (context.eval("__import__('importlib.util').util.find_spec('pip') is None")
             .toString().equals("True"))
       throw new SkipException("pip is not installed in this interpreter");
     Runner runner = new Runner(MainInterpreter.getInstance());
+    runner.pipInstall("list", "--disable-pip-version-check");
     try
     {
-      runner.pipInstall("list", "--disable-pip-version-check");
-      fail("expected PySystemExit(0), matching real `pip list`'s own sys.exit(0)");
+      runner.pipInstall("no-such-pip-command", "--disable-pip-version-check");
+      fail("expected PySystemExit from a failing pip command");
     } catch (PySystemExit expected)
     {
-      assertEquals(exitCode(expected), "0");
+      assertNotEquals(runner.exitStatus(expected), 0);
     }
     assertEquals(context.eval("1+1").toString(), "2");
+  }
+
+  @Test
+  public void testExitStatus()
+  {
+    // As Python ends a program on SystemExit: None is 0, an int is itself,
+    // anything else is 1.
+    Runner runner = new Runner(MainInterpreter.getInstance());
+    String[][] cases =
+    {
+      {"raise SystemExit", "0"},
+      {"raise SystemExit(None)", "0"},
+      {"raise SystemExit(7)", "7"},
+      {"raise SystemExit(True)", "1"},
+      {"raise SystemExit('message')", "1"},
+    };
+    for (String[] c : cases)
+    {
+      try
+      {
+        runner.runCommand(c[0]);
+        fail("expected PySystemExit from " + c[0]);
+      } catch (PySystemExit ex)
+      {
+        assertEquals(Integer.toString(runner.exitStatus(ex)), c[1], c[0]);
+      }
+    }
   }
 
   private static String exitCode(PySystemExit ex)

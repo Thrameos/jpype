@@ -24,6 +24,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import python.exceptions.PySystemExit;
 import python.lang.PyBuiltIn;
 import python.lang.PyCallable;
 import python.lang.PyObject;
@@ -208,7 +209,14 @@ public class MainInterpreter implements Interpreter
     // launching a python shell.
     MainInterpreter interpreter = getInstance();
     interpreter.start(args);
-    interpreter.dispatch(args);
+    try
+    {
+      interpreter.dispatch(args);
+    } catch (PySystemExit ex)
+    {
+      // As python does; Python is closed at exit.
+      System.exit(new Runner(interpreter).exitStatus(ex));
+    }
   }
 
   /**
