@@ -484,6 +484,8 @@ JNIEXPORT jobject JNICALL Java_org_jpype_internal_NativeLauncherControl_startSub
 				msg += ": ";
 				msg += status.err_msg;
 			}
+			// The failed interpreter's thread state was bound and deleted.
+			JPPy_restoreGILStateBinding(bound);
 			fail(env, msg.c_str());
 			return 0;
 		}
