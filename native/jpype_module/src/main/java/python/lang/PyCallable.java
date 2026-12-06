@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.concurrent.Executors;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 import java.util.concurrent.ThreadFactory;
@@ -154,18 +155,13 @@ public interface PyCallable extends PyObject
     @Bypass
   default Future<PyObject> callAsyncWithTimeout(PyTuple args, PyDict kwargs, long timeout)
   {
-    Future<PyObject> inner = callAsync(args, kwargs);
-    return ASYNC_POOL.submit(() ->
-    {
-      try
-      {
-        return inner.get(timeout, TimeUnit.MILLISECONDS);
-      } catch (TimeoutException e)
-      {
-        inner.cancel(true);
-        throw e;
-      }
-    });
+    // The deadline runs from now, not from when a worker becomes free, and
+    // waiting for it takes no worker.  A call still queued when it expires
+    // is never run.
+    PyCallable self = this;
+    PyBuiltIn builtin = builtin();
+    return CompletableFuture.supplyAsync(() -> builtin.backend.call(self, args, kwargs), ASYNC_POOL)
+            .orTimeout(timeout, TimeUnit.MILLISECONDS);
   }
 
   /**

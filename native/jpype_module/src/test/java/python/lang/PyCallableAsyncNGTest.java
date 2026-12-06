@@ -79,4 +79,40 @@ public class PyCallableAsyncNGTest extends PyTestHarness
     }
   }
 
+  @Test(timeOut = 30000)
+  public void testTimeoutCountsWhileThePoolIsBusy() throws Exception
+  {
+    // With every async worker busy, a timed call still times out on time:
+    // its deadline runs from when it was made, not from when a worker frees.
+    context.exec("_busy_pool_event = __import__('threading').Event()");
+    PyCallable waitForEvent = (PyCallable) context.eval("_busy_pool_event.wait");
+    PyCallable setEvent = (PyCallable) context.eval("_busy_pool_event.set");
+    Future<?>[] busy = new Future<?>[32];
+    try
+    {
+      for (int i = 0; i < busy.length; i++)
+        busy[i] = waitForEvent.callAsync(context.tuple(20.0), context.dict());
+      PyCallable fn = (PyCallable) context.eval("lambda: 42");
+      Future<PyObject> future = fn.callAsyncWithTimeout(context.tuple(), context.dict(), 200);
+      try
+      {
+        future.get(5, TimeUnit.SECONDS);
+        fail("expected the call to time out");
+      } catch (TimeoutException ex)
+      {
+        fail("the call's own 200 ms timeout did not fire while the pool was busy", ex);
+      } catch (ExecutionException ex)
+      {
+        assertTrue(ex.getCause() instanceof TimeoutException,
+                "expected TimeoutException as the cause, got: " + ex.getCause());
+      }
+    } finally
+    {
+      setEvent.call();
+      for (Future<?> f : busy)
+        if (f != null)
+          f.get(10, TimeUnit.SECONDS);
+    }
+  }
+
 }
