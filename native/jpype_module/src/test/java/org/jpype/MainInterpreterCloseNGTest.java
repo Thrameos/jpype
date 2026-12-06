@@ -175,22 +175,28 @@ public class MainInterpreterCloseNGTest
     // close() from another thread waits for a running interactive session,
     // which ends when its input does.
     Process p = startChild(CHILD_INTERACTIVE);
-    java.io.InputStream in = p.getInputStream();
-    StringBuilder out = new StringBuilder();
-    while (out.indexOf("close: ") < 0 || out.indexOf("\n", out.indexOf("close: ")) < 0)
+    try
     {
-      int c = in.read();
-      if (c < 0)
-        break;
-      out.append((char) c);
+      java.io.InputStream in = p.getInputStream();
+      StringBuilder out = new StringBuilder();
+      while (out.indexOf("close: ") < 0 || out.indexOf("\n", out.indexOf("close: ")) < 0)
+      {
+        int c = in.read();
+        if (c < 0)
+          break;
+        out.append((char) c);
+      }
+      p.getOutputStream().close();
+      out.append(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+      assertTrue(p.waitFor(60, TimeUnit.SECONDS), out.toString());
+      String text = out.toString();
+      assertTrue(text.contains("close: waiting"), text);
+      assertTrue(text.contains("close: returned"), text);
+      assertEquals(p.exitValue(), 0, text);
+    } finally
+    {
+      p.destroyForcibly();
     }
-    p.getOutputStream().close();
-    out.append(new String(in.readAllBytes(), StandardCharsets.UTF_8));
-    assertTrue(p.waitFor(60, TimeUnit.SECONDS), out.toString());
-    String text = out.toString();
-    assertTrue(text.contains("close: waiting"), text);
-    assertTrue(text.contains("close: returned"), text);
-    assertEquals(p.exitValue(), 0, text);
   }
 
   private static final String CHILD_SUB_OTHER_THREAD = String.join("\n",
@@ -415,9 +421,29 @@ public class MainInterpreterCloseNGTest
   private static String runChild(String source) throws Exception
   {
     Process p = startChild(source);
-    String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-    assertTrue(p.waitFor(60, TimeUnit.SECONDS), out);
-    assertEquals(p.exitValue(), 0, out);
-    return out;
+    try
+    {
+      // Read on another thread so a hung child can't block this one.
+      java.util.concurrent.CompletableFuture<String> output = java.util.concurrent.CompletableFuture.supplyAsync(() ->
+      {
+        try
+        {
+          return new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        } catch (java.io.IOException ex)
+        {
+          return ex.toString();
+        }
+      });
+      boolean exited = p.waitFor(60, TimeUnit.SECONDS);
+      if (!exited)
+        p.destroyForcibly().waitFor(10, TimeUnit.SECONDS);
+      String out = output.get(10, TimeUnit.SECONDS);
+      assertTrue(exited, "child did not exit:\n" + out);
+      assertEquals(p.exitValue(), 0, out);
+      return out;
+    } finally
+    {
+      p.destroyForcibly();
+    }
   }
 }
