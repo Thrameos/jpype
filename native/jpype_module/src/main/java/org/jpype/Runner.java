@@ -163,7 +163,12 @@ public class Runner
             + "if _jp_code is None:\n"
             + "    _jp_status = 0\n"
             + "elif isinstance(_jp_code, int):\n"
-            + "    _jp_status = int(_jp_code)\n"
+            // As CPython: a C long, cast to int.
+            + "    if -2**63 <= _jp_code < 2**63:\n"
+            + "        _jp_status = (int(_jp_code) + 2**31) % 2**32 - 2**31\n"
+            + "    else:\n"
+            + "        print('OverflowError: Python int too large to convert to C long', file=sys.stderr, flush=True)\n"
+            + "        _jp_status = -1\n"
             + "else:\n"
             + "    print(_jp_code, file=sys.stderr, flush=True)\n"
             + "    _jp_status = 1\n", scope, scope);

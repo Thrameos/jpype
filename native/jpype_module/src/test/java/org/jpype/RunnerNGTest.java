@@ -158,8 +158,8 @@ public class RunnerNGTest extends PyTestHarness
   @Test
   public void testExitStatus()
   {
-    // As Python ends a program on SystemExit: None is 0, an int is itself,
-    // anything else is 1.
+    // As Python ends a program on SystemExit: None is 0, an int is itself
+    // cast to a C int, anything else is 1.
     Runner runner = new Runner(MainInterpreter.getInstance());
     String[][] cases =
     {
@@ -167,6 +167,9 @@ public class RunnerNGTest extends PyTestHarness
       {"raise SystemExit(None)", "0"},
       {"raise SystemExit(7)", "7"},
       {"raise SystemExit(True)", "1"},
+      {"raise SystemExit(-1)", "-1"},
+      {"raise SystemExit(2**40 + 3)", "3"},
+      {"raise SystemExit(2**70)", "-1"},
       {"raise SystemExit('message')", "1"},
     };
     for (String[] c : cases)
