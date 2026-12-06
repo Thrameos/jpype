@@ -695,12 +695,15 @@ static PyObject* PyJPModule_convertToDirectByteBuffer(PyObject* module, PyObject
 
 		jvalue v;
 		v.l = frame.NewDirectByteBuffer(vw.view->buf, vw.view->len);
-
-		if (vw.view->readonly)
-			v.l = frame.asReadOnlyBuffer(v.l);
-
+		bool readonly = vw.view->readonly;
+		// The view is released when the buffer made over it is collected.
+		// Every buffer derived from it (read-only, duplicate, slice) keeps
+		// that one reachable, but not each other, so it is the one watched.
 		frame.registerRef(v.l, vw.view, &releaseView);
 		vw.view = nullptr;
+
+		if (readonly)
+			v.l = frame.asReadOnlyBuffer(v.l);
 
 		JPClass *type = frame.findClassForObject(v.l);
 		return type->convertToPythonObject(frame, v, false).keep();
@@ -1373,6 +1376,9 @@ static void PyJPModule_free(void *module)
 		// We can destroy the context here
 		if (st->context != nullptr)
 		{
+			// The context's one Python reference, released while this
+			// interpreter can still free it.
+			Py_CLEAR(st->context->m_PyExcConvert);
 			delete st->context;
 			st->context = nullptr;
 		}

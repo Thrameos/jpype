@@ -66,7 +66,9 @@ public interface PyTextIOBase extends PyIOBase
    * internally (default 8K chars), refilling with a single {@link #read(int)}
    * call, so single-char {@code read()} calls and small bulk requests don't
    * each cost their own round trip into Python; a request at least as large
-   * as the buffer bypasses it.
+   * as the buffer bypasses it.  A stream that is not seekable (a pipe, a
+   * terminal) is read a line at a time, so a read returns once a line is
+   * available.
    *
    * @return a {@code Reader} view of this stream.
    */

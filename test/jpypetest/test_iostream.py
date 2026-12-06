@@ -112,3 +112,45 @@ class IOStreamConversionTestCase(common.JPypeTestCase):
         out.write(1)
         with self.assertRaises(self.IOException):
             out.flush()
+
+
+class TextReaderTestCase(common.JPypeTestCase):
+
+    def testReaderReturnsAvailableLine(self):
+        # A Reader over a pipe returns a line once it is there, without
+        # waiting for the buffer to fill or the pipe to close.
+        r, w = os.pipe()
+        rf = os.fdopen(r, 'r')
+        wf = os.fdopen(w, 'w')
+        closed = threading.Event()
+        done = threading.Event()
+
+        def closer():
+            done.wait(10)
+            closed.set()
+            wf.close()
+        t = threading.Thread(target=closer)
+        try:
+            wf.write('hello\n')
+            wf.flush()
+            t.start()
+            rd = (JClass('python.io.PyTextIOWrapper') @ rf).asReader()
+            line = JClass('java.io.BufferedReader')(rd).readLine()
+            returned_first = not closed.is_set()
+            done.set()
+            t.join()
+            self.assertEqual(line, 'hello')
+            self.assertTrue(returned_first)
+        finally:
+            done.set()
+            if t.is_alive():
+                t.join()
+            rf.close()
+
+    def testSurrogatePairsReadWhole(self):
+        text = '\U0001F600 hi\n'
+        r = JClass('java.io.StringReader')(text).toPython()
+        self.assertEqual(r.readline(), text)
+        r = JClass('java.io.StringReader')('\U0001F600x').toPython()
+        self.assertEqual(r.read(1), '\U0001F600')
+        self.assertEqual(r.read(), 'x')

@@ -227,7 +227,13 @@ JNIEXPORT jlong JNICALL Java_org_jpype_manager_TypeFactoryNative_defineObjectCla
 	{
 		// Python types require special handling
 		if (JPModifier::isPython(modifiers))
-			return (jlong) new JPPythonType(frame, cls, className, (JPClass*) superClass, interfaces, modifiers);
+		{
+			JPClass *type = new JPPythonType(frame, cls, className, (JPClass*) superClass, interfaces, modifiers);
+			// Unwrapped when it goes back to Python (JPClass::convertToPythonObject).
+			if (className == "python.lang.PyJavaObject")
+				context->m_PyJavaObjectType = type;
+			return (jlong) type;
+		}
 
 		// A dynamic proxy can only ever be assigned to an interface, never
 		// a plain class -- JPInterfaceType is the only one of the two
@@ -236,7 +242,10 @@ JNIEXPORT jlong JNICALL Java_org_jpype_manager_TypeFactoryNative_defineObjectCla
 			return (jlong) new JPInterfaceType(frame, cls, className, (JPClass*) superClass, interfaces, modifiers);
 
 		// Create a normal class
-		return (jlong) new JPClass(frame, cls, className, (JPClass*) superClass, interfaces, modifiers);
+		JPClass *type = new JPClass(frame, cls, className, (JPClass*) superClass, interfaces, modifiers);
+		if (className == "python.lang.PyJavaObject")
+			context->m_PyJavaObjectType = type;
+		return (jlong) type;
 	}
 
 	if (JPModifier::isFunctional(modifiers))

@@ -146,3 +146,138 @@ class UninitializedClassTestCase(common.unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn("False False", p.stdout)
         self.assertIn("AttributeError", p.stdout)
+
+
+def _run(code, timeout=120):
+    return subprocess.run([sys.executable, "-c", code], capture_output=True,
+                          text=True, timeout=timeout)
+
+
+class UseAfterShutdownTestCase(common.unittest.TestCase):
+    """ Array and char operations after shutdownJVM() raise, not crash. """
+
+    def check(self, setup, use):
+        code = ("import jpype\n"
+                "from jpype.types import *\n"
+                "jpype.startJVM()\n"
+                + setup +
+                "jpype.shutdownJVM()\n"
+                "try:\n"
+                "    " + use + "\n"
+                "    print('no error')\n"
+                "except Exception as ex:\n"
+                "    print(type(ex).__name__)\n")
+        p = _run(code)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("JVMNotRunning", p.stdout)
+
+    def testArrayInit(self):
+        self.check("IntArr = JArray(JInt)\n", "IntArr([1, 2])")
+
+    def testObjectArrayGetItem(self):
+        self.check("a = JArray(JString)(['a', 'b'])\n", "a[0]")
+
+    def testObjectArrayIterate(self):
+        self.check("it = iter(JArray(JString)(['a', 'b']))\n", "next(it)")
+
+    def testPullTo(self):
+        self.check("import array\na = JArray(JInt)([1, 2, 3])\n",
+                   "a.pullTo(array.array('i', [0, 0, 0]))")
+
+    def testCharNew(self):
+        self.check("", "JChar('a')")
+
+
+class FieldDescriptorTestCase(common.unittest.TestCase):
+    """ A field descriptor applies only to instances of its class. """
+
+    def check(self, use):
+        code = ("import jpype\n"
+                "from jpype.types import *\n"
+                "jpype.startJVM()\n"
+                "fx = JClass('java.awt.Point').__dict__['x']\n"
+                "s = JString('hello')\n"
+                "try:\n"
+                "    " + use + "\n"
+                "    print('no error')\n"
+                "except TypeError as ex:\n"
+                "    print('TypeError')\n"
+                "print(s)\n")
+        p = _run(code)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("TypeError", p.stdout)
+        self.assertIn("hello", p.stdout)
+
+    def testGetOnPrimitive(self):
+        self.check("fx.__get__(JInt(5))")
+
+    def testGetOnOtherClass(self):
+        self.check("fx.__get__(s)")
+
+    def testSetOnOtherClass(self):
+        self.check("fx.__set__(s, 0x41414141)")
+
+
+class MethodCodeNearRecursionLimitTestCase(common.unittest.TestCase):
+
+    def testCodeNearRecursionLimit(self):
+        # Building __code__ can fail with RecursionError; that is raised,
+        # not dereferenced.
+        code = ("import sys, jpype\n"
+                "from jpype.types import *\n"
+                "jpype.startJVM()\n"
+                "s = JString('x')\n"
+                "def probe(d):\n"
+                "    if d:\n"
+                "        return probe(d - 1)\n"
+                "    return s.length.__code__\n"
+                "for d in range(sys.getrecursionlimit()):\n"
+                "    try:\n"
+                "        probe(d)\n"
+                "    except RecursionError:\n"
+                "        pass\n"
+                "print('done')\n")
+        p = _run(code)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("done", p.stdout)
+
+
+class PrimitiveAsPyObjectTestCase(common.unittest.TestCase):
+
+    def testPrimitiveIsBoxed(self):
+        # A Java primitive passed where a PyObject is expected is boxed
+        # first, as any Java object is wrapped.
+        code = ("import jpype\n"
+                "from jpype.types import *\n"
+                "jpype.startJVM()\n"
+                "r = JClass('python.lang.PyAttributes')(JInt(5))\n"
+                "print('made', r is not None)\n")
+        p = _run(code)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("made True", p.stdout)
+
+
+class InstanceCheckErrorTestCase(common.unittest.TestCase):
+
+    def testInstanceCheckRaises(self):
+        # An error while checking isinstance against a Java interface or
+        # exception class is a Python exception, not an abort.
+        code = ("import jpype, _jpype\n"
+                "from jpype.types import *\n"
+                "jpype.startJVM()\n"
+                "if not hasattr(_jpype, 'fault'):\n"
+                "    print('skip')\n"
+                "    raise SystemExit(0)\n"
+                "s = JString('a')\n"
+                "_jpype.fault('PyJPModule_getContext')\n"
+                "try:\n"
+                "    isinstance(s, jpype.JException)\n"
+                "    print('no error')\n"
+                "except Exception as ex:\n"
+                "    print('raised', type(ex).__name__)\n"
+                "_jpype.fault(None)\n")
+        p = _run(code)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        if "skip" in p.stdout:
+            self.skipTest("instrumentation required")
+        self.assertIn("raised", p.stdout)

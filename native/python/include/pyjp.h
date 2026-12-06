@@ -202,6 +202,12 @@ struct PyJPModuleState
 		std::atomic<void*> head;
 		std::atomic<int> count;
 		PyTypeObject* eligibleTypes[4];
+#ifdef Py_GIL_DISABLED
+		// Without a GIL, pop and push race (a popped block can come back
+		// as the head between reading its next and swapping it in), so the
+		// pool is locked.  Zero is the unlocked state.
+		PyMutex lock;
+#endif
 	} intfreelist;
 
 	// Per-interpreter JBoolean(True)/JBoolean(False) singletons (see

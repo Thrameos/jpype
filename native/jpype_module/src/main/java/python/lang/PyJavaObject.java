@@ -25,26 +25,37 @@ public class PyJavaObject implements PyObject
 {
 
   Object obj_;
+  // The interpreter that made the wrapper, or null for one made in Java.
+  private final PyBuiltIn builtin_;
 
   public PyJavaObject(Object obj)
   {
     this.obj_ = obj;
+    this.builtin_ = null;
+  }
+
+  private PyJavaObject(Object obj, PyBuiltIn builtin)
+  {
+    this.obj_ = obj;
+    this.builtin_ = builtin;
   }
 
   /**
-   * Returns the builtins of the main interpreter.
+   * Returns the builtins of the interpreter that made this wrapper.
    *
    * <p>
    * A wrapper is created by the bridge when a Java object is passed where a
-   * Python object is expected, and does not record which interpreter created
-   * it, so the main interpreter's builtins are used.</p>
+   * Python object is expected, and records that interpreter.  One made with
+   * the public constructor uses the main interpreter.</p>
    *
-   * @return the main interpreter's builtins.
+   * @return the builtins.
    * @throws IllegalStateException if the main interpreter is not started.
    */
   @Override
   public PyBuiltIn builtin()
   {
+    if (builtin_ != null)
+      return builtin_;
     PyBuiltIn builtin = MainInterpreter.getInstance().getBuiltIn();
     if (builtin == null)
       throw new IllegalStateException("Python interpreter is not started");
@@ -103,9 +114,9 @@ public class PyJavaObject implements PyObject
   }
   
   @SuppressWarnings("unused")
-  private static Object wrap(Object obj)
+  private static Object wrap(Object obj, org.jpype.internal.NativeContext context)
   {
-    return new PyJavaObject(obj);
+    return new PyJavaObject(obj, context.getBuiltIn());
   }
 
 }

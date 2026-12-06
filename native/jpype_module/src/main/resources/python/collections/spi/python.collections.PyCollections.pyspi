@@ -13,7 +13,7 @@ def _map_to_dict(m):
 
 def _deque(iterable=None, maxlen=None):
     if iterable is None:
-        return collections.deque()
+        iterable = ()
     if maxlen is None:
         return collections.deque(iterable)
     return collections.deque(iterable, maxlen=int(maxlen))

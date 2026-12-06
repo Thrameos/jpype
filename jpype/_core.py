@@ -185,6 +185,16 @@ def _getOption(args, var, sep=None, keep=False):
     return []
 
 
+def _getAllOptions(args, var, sep):
+    """ Remove every occurrence of a list option and join their values """
+    out: list[str] = []
+    while True:
+        values = _getOption(args, var, sep)
+        if not values:
+            return out
+        out.extend(values)
+
+
 def _expandClassPath(
     classpath: typing.Union[typing.Sequence[_PathOrStr],
                             _PathOrStr, None] = None
@@ -353,14 +363,20 @@ def startJVM(
         # Allow the path to be a PathLike.
         jvmpath = os.fspath(jvmpath)
 
+    # Options from addJVMOption() come first, so explicit *jvmargs (and the
+    # options JPype computes below) can still override them.  They are
+    # parsed with the rest: a class path or module path given there is
+    # merged, not replaced by the one JPype passes.
+    jvm_args = list(_JVM_OPTIONS) + jvm_args
+
     # Handle strings and list of strings.
     extra_jvm_args: list[str] = []
     support_lib, tmp = _findSupport()
 
     # Module path
     user_mp = _expandClassPath(modulepath) if modulepath else []
-    arg_mp = _getOption(jvm_args, "--module-path", _classpath._SEP)
-    full_module_path = [support_lib] + user_mp + (arg_mp if isinstance(arg_mp, list) else [arg_mp] if arg_mp else [])
+    arg_mp = _getAllOptions(jvm_args, "--module-path", _classpath._SEP)
+    full_module_path = [support_lib] + user_mp + arg_mp
     extra_jvm_args.append(f'--module-path={_classpath._SEP.join(full_module_path)}')
 
     # Mandatory and user modules/opens/exports
@@ -397,12 +413,7 @@ def startJVM(
     # the classpath keeps the default it has without the module unless the
     # caller names their own modules.  One option, so the caller's choice is
     # neither dropped nor duplicated.
-    native_access: list[str] = []
-    while True:
-        values = _getOption(jvm_args, "--enable-native-access", ",")
-        if not values:
-            break
-        native_access.extend(values)
+    native_access = _getAllOptions(jvm_args, "--enable-native-access", ",")
     if not native_access:
         native_access = ["ALL-UNNAMED"]
     native_access.append("org.jpype")
@@ -410,7 +421,7 @@ def startJVM(
 
     # Classpath
     # Retrieve user-defined classpath
-    old_cp = _getOption(jvm_args, "-Djava.class.path", _classpath._SEP)
+    old_cp = _getAllOptions(jvm_args, "-Djava.class.path", _classpath._SEP)
     if old_cp and classpath is not None:
         raise TypeError('classpath specified twice')
    
@@ -448,10 +459,7 @@ def startJVM(
         prior = [locale.getlocale(i) for i in categories]
 
         # Start the JVM
-        # Accumulated addJVMOption() entries come first so that explicit
-        # *jvmargs (and the mandatory options JPype itself computed above)
-        # can still override them.
-        _jpype.startup(jvmpath, tuple(_JVM_OPTIONS + jvm_args + extra_jvm_args),
+        _jpype.startup(jvmpath, tuple(jvm_args + extra_jvm_args),
                        ignoreUnrecognized, convertStrings, interrupt, tmp)
         # Collect required resources for operation
         initializeResources()

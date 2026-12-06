@@ -35,6 +35,16 @@ public class PyDequeNGTest extends PyTestHarness
   }
 
   @Test
+  public void testCreateEmptyWithMaxlen()
+  {
+    // No iterable still keeps the bound.
+    PyDeque d = PyCollections.using(context).deque(null, 3);
+
+    assertTrue(d.isEmpty());
+    assertEquals((int) d.maxlen(), 3);
+  }
+
+  @Test
   public void testCreateFromIterable()
   {
     PyDeque d = PyCollections.using(context).deque(

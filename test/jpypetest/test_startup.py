@@ -224,6 +224,18 @@ class StartJVMCase(unittest.TestCase):
         System = jpype.JClass("java.lang.System")
         assert System.getProperty("jpype.test.option") == "fromexplicit"
 
+    def testAddJVMOptionClassPath(self):
+        # A class path given through addJVMOption is the class path, not
+        # replaced by the one JPype passes.
+        jpype.addJVMOption("-Djava.class.path=" + cp)
+        jpype.startJVM(convertStrings=False)
+        assert jpype.JClass("jpype.common.Fixture") is not None
+
+    def testAddJVMOptionClassPathWithClasspath(self):
+        jpype.addJVMOption("-Djava.class.path=" + cp)
+        with self.assertRaises(TypeError):
+            jpype.startJVM(classpath=cp, convertStrings=False)
+
     def testAddJVMOptionAfterStart(self):
         jpype.startJVM(classpath=cp, convertStrings=False)
         with self.assertRaises(OSError):

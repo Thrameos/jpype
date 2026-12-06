@@ -16,7 +16,6 @@
 package org.jpype.html;
 
 import java.util.LinkedList;
-import java.util.ListIterator;
 import java.util.logging.Level;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -138,22 +137,24 @@ public class HtmlTreeHandler implements HtmlHandler
     {
       errors++;
 
-      // Try to deal with unclosed tags gracefully.
-      ListIterator<Element> iter = this.elementStack.listIterator(this.elementStack.size() - 1);
-      int i = 0;
-      while (iter.hasNext())
+      // Try to deal with unclosed tags gracefully: if the element being
+      // closed is open further down, close the ones left open above it.
+      int open = -1;
+      for (int k = elementStack.size() - 1; k >= 0; --k)
       {
-        Element prev = iter.previous();
-        if (prev.getNodeName().equals(name))
-          break;
-        i++;
-      }
-      if (iter.hasPrevious())
-      {
-        for (int j = 0; j < i; j++)
+        if (elementStack.get(k).getNodeName().equals(name))
         {
-          Html.LOGGER.log(Level.FINE, "Ignoring missing close tag {0}, got {1} at {2}", new Object[]{last.getNodeName(), name, getPath()});
-          this.endElement(last.getNodeName());
+          open = k;
+          break;
+        }
+      }
+      if (open >= 0)
+      {
+        while (elementStack.size() - 1 > open)
+        {
+          Html.LOGGER.log(Level.FINE, "Ignoring missing close tag {0}, got {1} at {2}",
+                  new Object[]{elementStack.getLast().getNodeName(), name, getPath()});
+          elementStack.removeLast();
         }
       } else if (errors > 3)
         throw new RuntimeException("mismatch element " + name

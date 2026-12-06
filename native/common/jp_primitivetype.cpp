@@ -126,35 +126,19 @@ JPPyObject JPPrimitiveType::getArrayRange(JPJavaFrame& frame, jarray a,
 	// contract warns against. Prefer a plain Get<Type>ArrayRegion copy
 	// into a local buffer, released immediately, then convert from that
 	// local memory with no JNI/GC interaction at all during boxing.
-	// Region calls have no stride support, so this only applies to
-	// step == 1 (an unsliced array, the overwhelmingly common case);
-	// step != 1 falls back to the critical-section path below.
-	if (step == 1)
-	{
-		std::vector<char> buf((size_t) itemsize * len);
-		copyElements(frame, a, start, len, buf.data(), 0);
-		const char *base = buf.data();
-		for (jsize i = 0; i < len; ++i)
-		{
-			const char *src = base + (jlong) i * itemsize;
-			PyList_SET_ITEM(list.get(), i, adapt(frame, dstType, caster, src));
-		}
-		return list;
-	}
-
-	jboolean isCopy;
-	void *mem = frame.getEnv()->GetPrimitiveArrayCritical(a, &isCopy);
-	JP_TRACE_JAVA("GetPrimitiveArrayCritical", mem);
-	const char *base = (const char*) mem;
-
+	// Region calls have no stride support, so a strided slice copies the
+	// range it spans and picks its elements from that copy.
+	jsize last = start + (len - 1) * step;
+	jsize lo = step > 0 ? start : last;
+	jsize span = (step > 0 ? last - start : start - last) + 1;
+	std::vector<char> buf((size_t) itemsize * span);
+	copyElements(frame, a, lo, span, buf.data(), 0);
+	const char *base = buf.data();
 	for (jsize i = 0; i < len; ++i)
 	{
-		const char *src = base + (start + (jlong) i * step) * itemsize;
+		const char *src = base + (jlong) (start - lo + (jlong) i * step) * itemsize;
 		PyList_SET_ITEM(list.get(), i, adapt(frame, dstType, caster, src));
 	}
-
-	JP_TRACE_JAVA("ReleasePrimitiveArrayCritical", mem);
-	frame.getEnv()->ReleasePrimitiveArrayCritical(a, mem, JNI_ABORT);
 	return list;
 }
 

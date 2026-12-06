@@ -51,10 +51,22 @@ static void PyJPField_dealloc(PyJPField *self)
 }
 
 // A field cannot be read or written through a null object; raise the
-// NullPointerException that Java itself would.
-static jobject requireInstance(JPJavaFrame &frame, PyObject *obj)
+// NullPointerException that Java itself would.  The object must be an
+// instance of the field's class: JNI does not check, and reads or writes
+// whatever is at the field's offset (or dereferences a primitive value).
+static jobject requireInstance(JPJavaFrame &frame, JPField *field, PyObject *obj)
 {
+	JPClass *oc = PyJPValue_getJPClass(obj);
+	if (oc != nullptr && oc->isPrimitive())
+		JP_RAISE(PyExc_TypeError, "Field requires an object, not a primitive value");
 	jobject inst = PyJPValue_getJValue(frame, obj).l;
+	if (inst != nullptr && !frame.IsInstanceOf(inst, field->getClass()->getJavaClass(frame)))
+	{
+		PyErr_Format(PyExc_TypeError, "Field '%s' requires an instance of '%s', not '%s'",
+				field->getName().c_str(), field->getClass()->getCanonicalName(frame).c_str(),
+				oc->getCanonicalName(frame).c_str());
+		JP_RAISE_PYTHON();
+	}
 	if (inst == nullptr)
 	{
 		frame.ThrowNew(frame.FindClass("java/lang/NullPointerException"),
@@ -81,7 +93,7 @@ static PyObject *PyJPField_get(PyJPField *self, PyObject *obj, PyObject *type)
 	if (PyJPValue_getJPClass(obj) == nullptr)
 		JP_RAISE(PyExc_AttributeError, "Field requires instance value");
 
-	return self->m_Field->getField(frame, requireInstance(frame, obj)).keep();
+	return self->m_Field->getField(frame, requireInstance(frame, self->m_Field, obj)).keep();
 	JP_PY_CATCH(nullptr);
 }
 
@@ -119,7 +131,7 @@ static int PyJPField_set(PyJPField *self, PyObject *obj, PyObject *pyvalue)
 		PyErr_Format(PyExc_AttributeError, "Field requires instance value, not '%s'", Py_TYPE(obj)->tp_name);
 		return -1;
 	}
-	self->m_Field->setField(frame, requireInstance(frame, obj), pyvalue);
+	self->m_Field->setField(frame, requireInstance(frame, self->m_Field, obj), pyvalue);
 	return 0;
 	JP_PY_CATCH(-1);
 }

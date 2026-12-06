@@ -375,6 +375,15 @@ JPPyObject JPClass::convertToPythonObject(JPJavaFrame& frame, jvalue value, bool
 		}
 	}
 
+	// A Java object Python passed to Java as a PyObject comes back as
+	// itself, so it is found and compared as the object it is.
+	if (cls == context->m_PyJavaObjectType && cls != nullptr)
+	{
+		jvalue inner;
+		inner.l = frame.CallObjectMethodA(value.l, context->m_PyJavaObject_get, nullptr);
+		return context->_java_lang_Object->convertToPythonObject(frame, inner, false);
+	}
+
 	// Special path for proxy that need automatic unwrapping.  The PROXY
 	// flag marks every java.lang.reflect.Proxy class, and the JDK shares one
 	// such class among all proxies with the same loader and interfaces, so

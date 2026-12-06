@@ -336,3 +336,39 @@ class DefaultSigIntTest(unittest.TestCase):
                                 dict={"get": get})
         with self.assertRaises(KeyboardInterrupt):
             jpype.JClass("java.util.Optional").empty().orElseGet(supplier)
+
+
+class SignalsAfterShutdownTest(unittest.TestCase):
+    """ After shutdownJVM(), signals the JVM handled go back to their old
+    handlers: SIGTERM ends the process again. """
+
+    def testSigtermAfterShutdown(self):
+        if sys.platform == "win32":
+            raise unittest.SkipTest("POSIX signals")
+        code = ("import os, signal, time, jpype\n"
+                "jpype.startJVM()\n"
+                "jpype.shutdownJVM()\n"
+                "os.kill(os.getpid(), signal.SIGTERM)\n"
+                "time.sleep(10)\n"
+                "print('still alive')\n")
+        p = subprocess.run([sys.executable, "-c", code], capture_output=True,
+                           text=True, timeout=120)
+        self.assertNotIn("still alive", p.stdout)
+        self.assertEqual(p.returncode, -signal.SIGTERM, p.stderr)
+
+    def testUserHandlerKept(self):
+        if sys.platform == "win32":
+            raise unittest.SkipTest("POSIX signals")
+        # A handler Python installed while the JVM ran is not replaced.
+        code = ("import os, signal, time, jpype\n"
+                "jpype.startJVM()\n"
+                "hits = []\n"
+                "signal.signal(signal.SIGTERM, lambda *a: hits.append(1))\n"
+                "jpype.shutdownJVM()\n"
+                "os.kill(os.getpid(), signal.SIGTERM)\n"
+                "time.sleep(0.5)\n"
+                "print('hits', len(hits))\n")
+        p = subprocess.run([sys.executable, "-c", code], capture_output=True,
+                           text=True, timeout=120)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("hits 1", p.stdout)

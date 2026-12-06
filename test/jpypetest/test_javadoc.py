@@ -100,3 +100,18 @@ class HtmlTestCase(common.JPypeTestCase):
         self.assertIn("Parameters:", jd)
         self.assertIn("Returns:", jd)
         self.assertNotIn("docs.oracle.com.en.java", jd)
+
+
+class HtmlRecoveryTestCase(common.JPypeTestCase):
+
+    def testStrayCloseTag(self):
+        H = JClass('org.jpype.html.Html')
+        d = H.newParser().parse("<html><body><div>a</span>b</div></body></html>")
+        self.assertEqual(d.getElementsByTagName('div').getLength(), 1)
+
+    def testUnclosedTag(self):
+        # </div> closes the <b> left open inside it.
+        H = JClass('org.jpype.html.Html')
+        d = H.newParser().parse("<html><body><div><b>x</div><p>y</p></body></html>")
+        p = d.getElementsByTagName('p').item(0)
+        self.assertEqual(p.getParentNode().getNodeName(), 'body')

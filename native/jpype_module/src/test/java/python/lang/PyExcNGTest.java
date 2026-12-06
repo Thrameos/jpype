@@ -69,6 +69,22 @@ public class PyExcNGTest extends PyTestHarness
   }
 
   @Test
+  public void testUnwrapBaseException()
+  {
+    // SystemExit derives only from BaseException.
+    try
+    {
+      context.eval("__import__('sys').exit(3)");
+      fail("Expected a PySystemExit");
+    } catch (python.exceptions.PySystemExit ex)
+    {
+      PyExc unwrapped = PyExc.unwrap(ex);
+      assertNotNull(unwrapped);
+      assertEquals(unwrapped, ex.get());
+    }
+  }
+
+  @Test
   public void testUnwrapNonPyException()
   {
     assertNull(PyExc.unwrap(new RuntimeException("not a python exception")));

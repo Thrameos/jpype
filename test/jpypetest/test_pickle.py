@@ -198,3 +198,17 @@ class PickleTestCase(common.JPypeTestCase):
         unpickler = self._roundTrip(write)
         self.assertEqual(unpickler.load(), "x")
         self.assertEqual(unpickler.load(), "y")
+
+
+class PickleAfterFailureTestCase(common.JPypeTestCase):
+
+    def testDumpAfterFailedDump(self):
+        # A failed dump leaves nothing behind for the next object.
+        buf = io.BytesIO()
+        p = JPickler(buf)
+        with self.assertRaises(Exception):
+            p.dump(java.lang.Object())
+        p.dump(java.util.ArrayList())
+        buf.seek(0)
+        out = JUnpickler(buf).load()
+        self.assertEqual(out.size(), 0)

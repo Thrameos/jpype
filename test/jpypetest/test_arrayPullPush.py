@@ -566,11 +566,15 @@ class ArrayPushFromMultiDimTestCase(common.JPypeTestCase):
         with self.assertRaises(ValueError):
             ja.pushFrom(src)
 
-    def testPushItemSizeMismatchRaisesMultiDim(self):
+    def testPushConvertsItemSizeMultiDim(self):
+        # As a 1-D pushFrom: another numeric dtype is converted element by
+        # element, an integer one wrapping as a Java cast does.
         ja = self._makeJavaArray((4, 4))
-        src = np.zeros((4, 4), dtype=np.int64)
-        with self.assertRaises(TypeError):
-            ja.pushFrom(src)
+        src = np.arange(16, dtype=np.int64).reshape(4, 4)
+        src[3, 3] = (1 << 32) + 5
+        ja.pushFrom(src)
+        self.assertEqual(list(ja[1]), [4, 5, 6, 7])
+        self.assertEqual(ja[3][3], 5)
 
     @unittest.skipUnless(sys.version_info >= (3, 12),
             "PEP 688 __buffer__ needed to force a buffer export that "

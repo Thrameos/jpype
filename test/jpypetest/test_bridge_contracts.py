@@ -230,3 +230,48 @@ class PickleLateClassTestCase(common.JPypeTestCase):
             JPickler(buf).dump(Item())
             buf.seek(0)
             self.assertEqual(JUnpickler(buf).load().x, 5)
+
+
+class PyJavaObjectRoundTripTestCase(common.JPypeTestCase):
+
+    def testJavaObjectInPythonList(self):
+        # A Java object stored in a Python list through the bridge is the
+        # object itself, so Java finds it again.
+        lst = []
+        jl = JClass('python.lang.PyList') @ lst
+        j = JClass('java.lang.Object')()
+        jl.addAny(j)
+        self.assertTrue(lst[0].equals(j))
+        e = jl.get(0)
+        self.assertTrue(jl.contains(e))
+        self.assertEqual(jl.indexOf(e), 0)
+
+
+class SetViewTestCase(common.JPypeTestCase):
+
+    def testRemoveIf(self):
+        s = {1, 2, 3}
+        js = JClass('python.lang.PySet') @ s
+        Pred = JClass('java.util.function.Predicate')
+        self.assertTrue(js.removeIf(Pred @ (lambda o: int(o) != 2)))
+        self.assertEqual(s, {2})
+
+    def testIteratorRemove(self):
+        s = {1, 2}
+        it = (JClass('python.lang.PySet') @ s).iterator()
+        it.next()
+        it.remove()
+        self.assertEqual(len(s), 1)
+        with self.assertRaises(JClass('java.lang.IllegalStateException')):
+            it.remove()
+
+
+class StringViewTestCase(common.JPypeTestCase):
+
+    def testIndexOfSubstringMissing(self):
+        # index raises, as Python's str.index; find returns -1.
+        s = JClass('python.lang.PyString') @ "hello world"
+        self.assertEqual(s.indexOfSubstring("world"), 6)
+        self.assertEqual(s.findSubstring("xyz"), -1)
+        with self.assertRaises(ValueError):
+            s.indexOfSubstring("xyz")

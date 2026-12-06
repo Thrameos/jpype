@@ -1108,6 +1108,9 @@ static int PyJPClass_setHints(PyJPClass *self, PyObject *value, PyObject *closur
 
 PyObject* PyJPClass_instancecheck(PyJPClass *self, PyObject *test)
 {
+	// The frames below can throw (attach failing, the JVM shutting down on
+	// another thread); a C++ exception must not leave a Python slot.
+	JP_PY_TRY("PyJPClass_instancecheck");
 	PyJPModuleState* st = PyJPClass_getState(self);
 	// Issue #1329: Check if JVM is running before creating JPJavaFrame
 	// This prevents crashes when isinstance() is called with JException
@@ -1133,6 +1136,7 @@ PyObject* PyJPClass_instancecheck(PyJPClass *self, PyObject *test)
 			return PyBool_FromLong(testClass->isThrowable());
 	}
 	return PyJPClass_subclasscheck((PyTypeObject*) self, Py_TYPE(test));
+	JP_PY_CATCH(nullptr);
 }
 
 static PyObject *PyJPClass_canCast(PyJPClass *self, PyObject *other)

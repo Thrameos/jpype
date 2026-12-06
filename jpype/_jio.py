@@ -110,10 +110,16 @@ class _JavaTextIO(io.TextIOBase):
         return len(s)
 
     def _read_chunk(self, size):
-        buf = _char_array(size)
+        # One spare slot: a chunk that ends in a high surrogate takes its
+        # low surrogate too, so no character is split between chunks.
+        buf = _char_array(size + 1)
         n = self._stream.read(buf, 0, size)
         if n < 0:
             return None
+        if n > 0 and 0xD800 <= int(buf[n - 1]) <= 0xDBFF:
+            m = self._stream.read(buf, n, 1)
+            if m > 0:
+                n += m
         return _chars_to_str(buf, n)
 
     def read(self, size=-1):

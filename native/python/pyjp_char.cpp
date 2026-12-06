@@ -261,7 +261,8 @@ static PyObject * PyJPChar_new(PyTypeObject *type, PyObject *pyargs, PyObject * 
 		PyErr_Format(PyExc_TypeError, "%s() takes no keyword arguments", type->tp_name);
 		return nullptr;
 	}
-	// Get the Java class from the type.
+	// Get the Java class from the type; shutdownJVM() frees it.
+	_ASSERT_JVM_RUNNING(PyJPType_getContext(type));
 	JPClass *cls = PyJPClass_getJPClass((PyObject*) type);
 	if (cls == nullptr)
 	{  // GCOVR_EXCL_START

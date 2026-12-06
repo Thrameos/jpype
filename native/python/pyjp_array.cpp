@@ -197,13 +197,13 @@ static int PyJPArray_init(PyObject *self, PyObject *args, PyObject *kwargs)
 	if (((PyJPArray*) self)->m_Array != nullptr)
 		JP_RAISE(PyExc_TypeError, "Java array is already initialized");
 
+	// The frame first: it raises after shutdownJVM(), which frees the class.
+	JPContext* context = PyJPType_getContext(Py_TYPE(self));
+	JPJavaFrame frame = JPJavaFrame::outer(context);
 	JPClass *cls = PyJPClass_getJPClass((PyObject*) Py_TYPE(self));
 	auto* arrayClass = dynamic_cast<JPArrayClass*> (cls);
 	if (arrayClass == nullptr)
 		JP_RAISE(PyExc_TypeError, "Class must be array type");
-
-	JPContext* context = PyJPType_getContext(Py_TYPE(self));
-	JPJavaFrame frame = JPJavaFrame::outer(context);
 	PyJPModuleState* st = frame.getContext()->modulestate;
 
 	JPClass *valueCls = PyJPValue_getJPClass(v);

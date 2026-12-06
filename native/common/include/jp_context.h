@@ -250,6 +250,10 @@ public:
 
 	jclass m_PyJavaObjectClass;
 	jmethodID m_PyJavaObject_wrap{};
+	jmethodID m_PyJavaObject_get{};
+	// The JPClass of PyJavaObject, found on first use; a wrapper going
+	// back to Python gives the object it wraps.
+	JPClass* m_PyJavaObjectType{};
 
 	// --- Reference Queue (per-context, see jp_reference_queue.cpp) ---
 	jobject m_ReferenceQueue;

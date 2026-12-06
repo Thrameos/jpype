@@ -88,6 +88,8 @@ bool JPMethodDispatch::findOverload(JPJavaFrame& frame, JPMethodMatch &bestMatch
 	// The index is published with release after its hash is stored, so the
 	// hash read here is at least as new as the index.
 	int last = m_LastIndex.load(std::memory_order_acquire);
+	if (m_CacheGeneration.load(std::memory_order_relaxed) != JPClassHints::s_Generation.load())
+		last = -1;
 	JPMethod* cachedMethod = last >= 0 && bestMatch.m_Hash != -1 ? m_Overloads[last] : nullptr;
 	if (cachedMethod != nullptr && !cachedMethod->isVarArgs())
 	{
@@ -230,6 +232,7 @@ bool JPMethodDispatch::findOverload(JPJavaFrame& frame, JPMethodMatch &bestMatch
 			if (m_Overloads[i] != bestMatch.m_Overload)
 				continue;
 			m_CachedHash[i].store(bestMatch.m_Hash, std::memory_order_relaxed);
+			m_CacheGeneration.store(JPClassHints::s_Generation.load(), std::memory_order_relaxed);
 			m_LastIndex.store((int) i, std::memory_order_release);
 			break;
 		}

@@ -148,8 +148,9 @@ JPArrayObject::JPArrayObject(JPArrayObject* src, jsize start, jsize stop, jsize 
 JPPyObject JPArrayObject::getItem(jsize ndx)
 {
 	ndx = checkIndex(ndx);
-	JPClass* compType = m_Class->getComponentType();
+	// The frame first: it raises after shutdownJVM(), which frees m_Class.
 	JPJavaFrame frame = JPJavaFrame::outer(m_Context);
+	JPClass* compType = m_Class->getComponentType();
 	return compType->getArrayItem(frame, (jarray) frame.retrieveGlobal(m_Object), m_Start + ndx * m_Step);
 }
 
@@ -473,8 +474,9 @@ static jarray sliceRows(JPJavaFrame& frame, JPArrayClass* cls, jarray arr,
 void JPArray::pullTo(PyObject* dest)
 {
 	JP_TRACE_IN("JPArray::pullTo");
-	auto *compType = dynamic_cast<JPPrimitiveType*>(m_Class->getComponentType());
+	// The frame first: it raises after shutdownJVM(), which frees m_Class.
 	JPJavaFrame frame = JPJavaFrame::outer(m_Context);
+	auto *compType = dynamic_cast<JPPrimitiveType*>(m_Class->getComponentType());
 	if (getJava(frame) == nullptr)
 		JP_RAISE(PyExc_ValueError, "Null array");
 	if (compType == nullptr)
@@ -532,8 +534,9 @@ void JPArray::pullTo(PyObject* dest)
 void JPArray::pushFrom(PyObject* src)
 {
 	JP_TRACE_IN("JPArray::pushFrom");
-	auto *compType = dynamic_cast<JPPrimitiveType*>(m_Class->getComponentType());
+	// The frame first: it raises after shutdownJVM(), which frees m_Class.
 	JPJavaFrame frame = JPJavaFrame::outer(m_Context);
+	auto *compType = dynamic_cast<JPPrimitiveType*>(m_Class->getComponentType());
 	if (getJava(frame) == nullptr)
 		JP_RAISE(PyExc_ValueError, "Null array");
 	if (compType == nullptr)
@@ -549,13 +552,53 @@ void JPArray::pushFrom(PyObject* src)
 		Py_buffer& view = buffer.getView();
 		if (view.ndim != depth)
 			JP_RAISE(PyExc_ValueError, "mismatched size");
-		if (view.itemsize != pcls->getItemSize())
-			JP_RAISE(PyExc_TypeError, "mismatched item size");
 
 		jarray arr = getJava(frame);
 		if (m_Slice)
 			arr = sliceRows(frame, m_Class, arr, m_Start, m_Step, m_Length);
-		pushFromRectangular(frame, arr, pcls, depth, view);
+
+		// The source's dtype and byte order need not match, as for one
+		// dimension: anything but the leaf type itself is converted first.
+		char code[2] = {(char) tolower(pcls->getTypeCode()), 0};
+		const char *format = view.format != nullptr ? view.format : "B";
+		jconverter converter = getConverter(format, (int) view.itemsize, code);
+		if (converter == nullptr)  // GCOVR_EXCL_LINE
+			JP_RAISE(PyExc_TypeError, "No type converter found");  // GCOVR_EXCL_LINE
+		checkNarrowing(view, code);
+		if (classifyRawTransfer(converter, pcls, format, (int) view.itemsize, code) == RAW_NATIVE)
+		{
+			pushFromRectangular(frame, arr, pcls, depth, view);
+			return;
+		}
+
+		Py_ssize_t total = 1;
+		for (int i = 0; i < view.ndim; ++i)
+			total *= view.shape[i];
+		Py_ssize_t leaf = pcls->getItemSize();
+		std::vector<char> raw((size_t) (total * view.itemsize));
+		copyBufferViewToFlat(view, raw.data(), view.itemsize, total);
+		std::vector<char> converted((size_t) (total * leaf));
+		for (Py_ssize_t i = 0; i < total; ++i)
+		{
+			// Every jvalue member starts at its first byte.
+			jvalue v = converter(raw.data() + i * view.itemsize);
+			memcpy(converted.data() + i * leaf, &v, (size_t) leaf);
+		}
+		std::vector<Py_ssize_t> strides(view.ndim);
+		Py_ssize_t stride = leaf;
+		for (int i = view.ndim - 1; i >= 0; --i)
+		{
+			strides[i] = stride;
+			stride *= view.shape[i];
+		}
+		Py_buffer convertedView = view;
+		convertedView.buf = converted.data();
+		convertedView.itemsize = leaf;
+		convertedView.len = total * leaf;
+		convertedView.strides = strides.data();
+		convertedView.suboffsets = nullptr;
+		convertedView.format = nullptr;
+		pushFromRectangular(frame, arr, pcls, depth, convertedView);
 		return;
 	}
 

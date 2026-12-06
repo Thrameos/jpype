@@ -123,8 +123,32 @@ inline bool isEligible(PyJPModuleState* st, PyTypeObject* type)
 	return false;
 }
 
+#ifdef Py_GIL_DISABLED
+struct Guard
+{
+	PyMutex& m;
+	explicit Guard(PyJPModuleState* st) : m(st->intfreelist.lock)
+	{
+		PyMutex_Lock(&m);
+	}
+	~Guard()
+	{
+		PyMutex_Unlock(&m);
+	}
+};
+#else
+// With the GIL, pop and push are already serialized.
+struct Guard
+{
+	explicit Guard(PyJPModuleState*)
+	{
+	}
+};
+#endif
+
 inline void* pop(PyJPModuleState* st)
 {
+	Guard guard(st);
 	std::atomic<void*>& head = st->intfreelist.head;
 	auto* n = (Node*) head.load(std::memory_order_acquire);
 	while (n != nullptr)
@@ -141,6 +165,7 @@ inline void* pop(PyJPModuleState* st)
 
 inline bool push(PyJPModuleState* st, void* p)
 {
+	Guard guard(st);
 	std::atomic<void*>& head = st->intfreelist.head;
 	if (st->intfreelist.count.load(std::memory_order_relaxed) >= CAP)
 		return false;

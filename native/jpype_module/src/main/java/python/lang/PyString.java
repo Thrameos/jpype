@@ -251,6 +251,8 @@ public interface PyString extends PyObject, CharSequence
    *
    * @param substring is the substring to search for.
    * @return the index of the last occurrence.
+   * @throws python.exceptions.PyValueError if it is not found, as Python's
+   * {@code str.rindex}; {@link #findLastSubstring} returns -1 instead.
    */
   int indexOfLastSubstring(CharSequence substring);
 
@@ -262,6 +264,8 @@ public interface PyString extends PyObject, CharSequence
    * @param substring is the substring to search for.
    * @param start is the starting index for the search.
    * @return the index of the last occurrence.
+   * @throws python.exceptions.PyValueError if it is not found, as Python's
+   * {@code str.rindex}; {@link #findLastSubstring} returns -1 instead.
    */
   int indexOfLastSubstring(CharSequence substring, int start);
 
@@ -273,6 +277,8 @@ public interface PyString extends PyObject, CharSequence
    * @param start is the starting index for the search.
    * @param end is the ending index for the search.
    * @return the index of the last occurrence.
+   * @throws python.exceptions.PyValueError if it is not found, as Python's
+   * {@code str.rindex}; {@link #findLastSubstring} returns -1 instead.
    */
   int indexOfLastSubstring(CharSequence substring, int start, int end);
 
@@ -280,7 +286,9 @@ public interface PyString extends PyObject, CharSequence
    * Finds the index of the first occurrence of a substring.
    *
    * @param substring is the substring to search for.
-   * @return the index of the first occurrence, or -1 if not found.
+   * @return the index of the first occurrence.
+   * @throws python.exceptions.PyValueError if it is not found, as Python's
+   * {@code str.index}; {@link #findSubstring} returns -1 instead.
    */
   int indexOfSubstring(CharSequence substring);
 
@@ -290,7 +298,9 @@ public interface PyString extends PyObject, CharSequence
    *
    * @param substring is the substring to search for.
    * @param start is the starting index for the search.
-   * @return the index of the first occurrence, or -1 if not found.
+   * @return the index of the first occurrence.
+   * @throws python.exceptions.PyValueError if it is not found, as Python's
+   * {@code str.index}; {@link #findSubstring} returns -1 instead.
    */
   int indexOfSubstring(CharSequence substring, int start);
 
@@ -301,7 +311,9 @@ public interface PyString extends PyObject, CharSequence
    * @param substring is the substring to search for.
    * @param start is the starting index for the search.
    * @param end is the ending index for the search.
-   * @return the index of the first occurrence, or -1 if not found.
+   * @return the index of the first occurrence.
+   * @throws python.exceptions.PyValueError if it is not found, as Python's
+   * {@code str.index}; {@link #findSubstring} returns -1 instead.
    */
   int indexOfSubstring(CharSequence substring, int start, int end);
 

@@ -127,17 +127,21 @@ public class ReferenceSet
    * the reference's pool and index.</p>
    *
    * @param ref The {@link NativeReference} to remove from the set.
+   * @return its cleanup function, which the caller now owns, or 0 if it
+   * was already removed or released by {@link #flush()}.
    */
-  synchronized void remove(NativeReference ref)
+  synchronized long remove(NativeReference ref)
   {
-    if (ref.cleanup == 0)
+    long cleanup = ref.cleanup;
+    if (cleanup == 0)
     {
-      return;
+      return 0;
     }
     pools.get(ref.pool).remove(ref);
     this.items--;
     ref.cleanup = 0;
     ref.pool = -1;
+    return cleanup;
   }
 
   /**
@@ -148,7 +152,7 @@ public class ReferenceSet
    * references that are still being held. It ensures proper cleanup of Python
    * resources.</p>
    */
-  void flush()
+  synchronized void flush()
   {
     for (Pool pool : pools)
     {

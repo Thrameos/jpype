@@ -92,12 +92,15 @@ final class PyIOWriter extends Writer
   @Override
   public void write(char[] cbuf, int off, int len) throws IOException
   {
-    try
+    synchronized (lock)
     {
-      writeChars(cbuf, off, len);
-    } catch (RuntimeException ex)
-    {
-      throw PyIOErrors.toIOException(ex);
+      try
+      {
+        writeChars(cbuf, off, len);
+      } catch (RuntimeException ex)
+      {
+        throw PyIOErrors.toIOException(ex);
+      }
     }
   }
 
@@ -137,35 +140,41 @@ final class PyIOWriter extends Writer
   @Override
   public void flush() throws IOException
   {
-    ensureOpen();
-    try
+    synchronized (lock)
     {
-      flushBuffer(false);
-      stream.flush();
-    } catch (RuntimeException ex)
-    {
-      throw PyIOErrors.toIOException(ex);
+      ensureOpen();
+      try
+      {
+        flushBuffer(false);
+        stream.flush();
+      } catch (RuntimeException ex)
+      {
+        throw PyIOErrors.toIOException(ex);
+      }
     }
   }
 
   @Override
   public void close() throws IOException
   {
-    if (closed)
-      return;
-    closed = true;
-    try
+    synchronized (lock)
     {
+      if (closed)
+        return;
+      closed = true;
       try
       {
-        flushBuffer(true);
-      } finally
+        try
+        {
+          flushBuffer(true);
+        } finally
+        {
+          stream.close();
+        }
+      } catch (RuntimeException ex)
       {
-        stream.close();
+        throw PyIOErrors.toIOException(ex);
       }
-    } catch (RuntimeException ex)
-    {
-      throw PyIOErrors.toIOException(ex);
     }
   }
 

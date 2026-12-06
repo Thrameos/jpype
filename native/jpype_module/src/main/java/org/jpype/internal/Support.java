@@ -71,7 +71,8 @@ class Support
    */
   private static boolean collect(List<Object> l, Object o, int q, int[] shape, int d)
   {
-    if (Array.getLength(o) != shape[q])
+    // A null row is not rectangular.
+    if (o == null || Array.getLength(o) != shape[q])
       return false;
     if (q + 1 == d)
     {

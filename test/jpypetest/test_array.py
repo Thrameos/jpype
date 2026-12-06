@@ -1232,3 +1232,81 @@ class ArrayFromChangingListTestCase(common.JPypeTestCase):
             with self.subTest(jtype=jtype.__name__):
                 with self.assertRaises(IndexError):
                     JArray(jtype)(lst)
+
+
+class ArrayBulkContractTestCase(common.JPypeTestCase):
+
+    @common.requireNumpy
+    def testPushFromNDConvertsDtype(self):
+        import numpy as np
+        a = JArray(JInt, 2)([[0, 0], [0, 0]])
+        a.pushFrom(np.array([[1, 2], [3, 4]], dtype='>i4'))
+        self.assertEqual(list(a[1]), [3, 4])
+        a.pushFrom(np.array([[5, 6], [7, 8]], dtype=np.int16))
+        self.assertEqual(list(a[1]), [7, 8])
+
+    @common.requireNumpy
+    def testPushFromNDMatchesOneD(self):
+        # Same conversion rules as a 1-D pushFrom.
+        import numpy as np
+        src = np.array([[1.0, 2.0], [3.0, 4.0]], dtype=np.float32)
+        r = JArray(JInt)([0, 0])
+        try:
+            r.pushFrom(src[1])
+            expected = list(r)
+        except Exception as ex:
+            expected = type(ex)
+        a = JArray(JInt, 2)([[0, 0], [0, 0]])
+        try:
+            a.pushFrom(src)
+            got = list(a[1])
+        except Exception as ex:
+            got = type(ex)
+        self.assertEqual(got, expected)
+
+    @common.requireNumpy
+    def testObjectNDArrayAssign(self):
+        # An object ndarray is not a primitive buffer, but its elements may
+        # still convert.
+        import numpy as np
+        v = np.array([[1, 2], [3, 4]], dtype=object)
+        outer = JArray(JInt, 3)(1)
+        outer[0] = v
+        self.assertEqual(list(outer[0][1]), [3, 4])
+
+    def testPullToNullRow(self):
+        import array
+        a = JArray(JInt, 2)(2)
+        a[0] = JArray(JInt)(3)
+        dest = memoryview(bytearray(24)).cast('i', (2, 3))
+        with self.assertRaisesRegex(TypeError, "rectangular"):
+            a.pullTo(dest)
+
+    def testBufferLengthDisagreesWithLen(self):
+        # A buffer whose __len__ disagrees with its size raises, rather
+        # than being read past its end.
+        import array
+
+        class Lying(array.array):
+            def __len__(self):
+                return 1 << 24
+        x = Lying('i', [1, 2, 3])
+        with self.assertRaises(ValueError):
+            JClass('java.nio.IntBuffer').wrap(x)
+
+    def testReadOnlyDirectBufferKeepsSource(self):
+        # Buffers derived from a read-only direct buffer keep the Python
+        # buffer exported while they live.
+        import gc
+        import time
+        ba = bytearray(1 << 16)
+        ro = memoryview(ba).toreadonly()
+        dup = jpype.nio.convertToDirectBuffer(ro).duplicate()
+        del ro
+        for _ in range(5):
+            java.lang.System.gc()
+            time.sleep(0.1)
+            gc.collect()
+        with self.assertRaises(BufferError):
+            ba.extend(bytes(1 << 20))
+        self.assertEqual(dup.get(0), 0)

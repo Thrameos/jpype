@@ -138,6 +138,15 @@ static void abortSubInterpreter(JNIEnv *env, PyThreadState *tstate, PyThreadStat
 		PyEval_RestoreThread(tstate);
 	}
 
+	// Release the context's Java references, as finishSub() does; the
+	// context itself is freed with the module by Py_EndInterpreter().
+	if (st != nullptr && st->context != nullptr)
+	{
+		st->is_shutting_down = true;
+		PyUnstable_GC_VisitObjects(jpype_eject_visitor, (void*) env);
+		st->context->detachJVM();
+	}
+
 	Py_EndInterpreter(tstate);
 	PyThreadState_Swap(nullptr);
 	JPPy_restoreGILStateBinding(bound);

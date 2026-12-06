@@ -272,9 +272,12 @@ public final class NativeReferenceQueue extends ReferenceQueue<Object>
           if (ref != null)
           {
             long hostRef = ref.hostReference;
-            long cleanup = ref.cleanup;
-            hostReferences.remove(ref);
-            NativeReference.removeHostReference(address, hostRef, cleanup);
+            // Taken under the set's lock: a flush() running meanwhile
+            // releases each reference once, and this one only if it has
+            // not.
+            long cleanup = hostReferences.remove(ref);
+            if (cleanup != 0)
+              NativeReference.removeHostReference(address, hostRef, cleanup);
           }
         } catch (InterruptedException ex)
         {

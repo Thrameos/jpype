@@ -920,3 +920,26 @@ class VarArgsHierarchyTestCase(common.JPypeTestCase):
         # (O,int,int) vs (O,long...)
         self.assertEqual('fixed(O,int,int)', self._obj.testFixedIntIntVsVarArgsLong(
             self._object(), JInt(1), JInt(2)))
+
+
+class OverloadCacheHintsTestCase(common.JPypeTestCase):
+
+    def testConversionAddedAfterUse(self):
+        # A conversion added later can make another overload the better
+        # match; the overload cache does not keep the old one.
+        from jpype import JConversion
+
+        class Foo:
+            pass
+
+        @JConversion('java.lang.Object', instanceof=Foo)
+        def _o(jcls, obj):
+            return JString('O')
+        sb = JClass('java.lang.StringBuilder')()
+        sb.append(Foo())
+
+        @JConversion('java.lang.String', instanceof=Foo)
+        def _s(jcls, obj):
+            return JString('S')
+        sb.append(Foo())
+        self.assertEqual(sb.toString(), 'OS')

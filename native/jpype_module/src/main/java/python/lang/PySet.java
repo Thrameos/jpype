@@ -222,7 +222,9 @@ public interface PySet extends PyAbstractSet<PyObject>
   boolean isSuperset(Collection<?> set);
 
   /**
-   * Returns an iterator over the elements in this set.
+   * Returns an iterator over the elements in this set.  It walks a copy of
+   * the elements, since a Python set cannot change while it is iterated,
+   * and supports {@code remove()}, so {@code removeIf} works on a set.
    *
    * @return an iterator for the set
    */
@@ -230,7 +232,38 @@ public interface PySet extends PyAbstractSet<PyObject>
   @Override
   default Iterator<PyObject> iterator()
   {
-    return new PyIterator<>(builtin().backend.iterSet(this));
+    java.util.List<PyObject> items = new java.util.ArrayList<>();
+    new PyIterator<PyObject>(builtin().backend.iterSet(this)).forEachRemaining(items::add);
+    Iterator<PyObject> snapshot = items.iterator();
+    PySet self = this;
+    return new Iterator<PyObject>()
+    {
+      private PyObject last;
+      private boolean removable;
+
+      @Override
+      public boolean hasNext()
+      {
+        return snapshot.hasNext();
+      }
+
+      @Override
+      public PyObject next()
+      {
+        last = snapshot.next();
+        removable = true;
+        return last;
+      }
+
+      @Override
+      public void remove()
+      {
+        if (!removable)
+          throw new IllegalStateException();
+        removable = false;
+        self.remove(last);
+      }
+    };
   }
 
   /**

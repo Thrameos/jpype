@@ -783,7 +783,12 @@ public:
 			if (buffer.valid())
 			{
 				Py_buffer &view = buffer.getView();
-				if (view.ndim == 1)
+				// The buffer's own length, not __len__, bounds the read; a
+				// disagreement goes to the general path, which reports it.
+				Py_ssize_t viewLength = view.ndim == 1
+						? (view.shape != nullptr ? view.shape[0] : view.len / view.itemsize)
+						: -1;
+				if (view.ndim == 1 && viewLength == length)
 				{
 					const char *format = view.format != nullptr ? view.format : "B";
 					Py_ssize_t vstep = view.strides != nullptr ? view.strides[0] : view.itemsize;
@@ -874,8 +879,17 @@ public:
 
 		char code[2] = {(char) tolower(pcls->getTypeCode()), 0};
 		const char *format = view.format != nullptr ? view.format : "B";
-		if (getConverter(format, (int) view.itemsize, code) == nullptr)
+		// A format with no converter (object, complex) is not a match: it
+		// may still match another overload.  getConverter() raises for it.
+		try
+		{
+			if (getConverter(format, (int) view.itemsize, code) == nullptr)
+				return match.type = JPMatch::_none;
+		} catch (JPPythonError&)
+		{
+			PyErr_Clear();
 			return match.type = JPMatch::_none;
+		}
 
 		// Depends on the buffer's shape/dtype, not just Py_TYPE(object).
 		match.cacheable = false;
@@ -2275,11 +2289,19 @@ public:
 
 	jvalue convert(JPMatch &match) override
 	{
-		jvalue value = match.getJValue();
+		// A primitive (JInt(5)) is boxed first: wrap() takes an Object.
+		JPClass *oc = match.getJPClass();
+		jvalue value = oc->isPrimitive()
+				? _javaObjectAnyConversion.convert(match)
+				: match.getJValue();
 		jvalue out;
 		jclass cls = match.context->m_PyJavaObjectClass;
 		jmethodID mid = match.context->m_PyJavaObject_wrap;
-		out.l = match.frame->CallStaticObjectMethodA(cls, mid, &value);
+		// The wrapper records this interpreter, for its builtin().
+		jvalue args[2];
+		args[0] = value;
+		args[1].l = match.context->getJavaContext();
+		out.l = match.frame->CallStaticObjectMethodA(cls, mid, args);
 		return out;
 	}
 } _j2pythonConversion;

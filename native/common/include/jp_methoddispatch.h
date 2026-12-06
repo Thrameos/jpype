@@ -100,6 +100,9 @@ private:
 	// result for that overload, so a mixed read is still correct.
 	std::unique_ptr<std::atomic<jlong>[]> m_CachedHash;
 	std::atomic<int> m_LastIndex{-1};
+	// JPClassHints::s_Generation when the cache was filled: a conversion
+	// added since may make another overload the better match.
+	std::atomic<uint64_t> m_CacheGeneration{0};
 } ;
 
 #endif // _JPMETHODDISPATCH_H_

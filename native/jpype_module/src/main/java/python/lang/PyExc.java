@@ -16,7 +16,7 @@
 package python.lang;
 
 import java.io.Serializable;
-import python.exceptions.PyException;
+import python.exceptions.PyBaseException;
 
 /**
  * Native version of a Python exception.
@@ -34,8 +34,10 @@ public interface PyExc extends PyObject, Serializable
    */
   static public PyExc unwrap(Throwable th)
   {
-    if (th instanceof PyException)
-      return ((PyException) th).get();
+    // PyBaseException, not PyException: SystemExit, KeyboardInterrupt and
+    // GeneratorExit derive only from BaseException.
+    if (th instanceof PyBaseException)
+      return ((PyBaseException) th).get();
     return null;
   }
 

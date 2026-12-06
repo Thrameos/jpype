@@ -60,6 +60,20 @@ public class ReferenceSetNGTest
     set.remove(ref);
   }
 
+  @Test
+  public void testRemoveHandsOverCleanupOnce()
+  {
+    // The worker takes the cleanup under the set's lock, so a flush() or a
+    // second remove() cannot release the same reference again.
+    ReferenceSet set = new ReferenceSet(0L);
+    ReferenceQueue<Object> q = new ReferenceQueue<>();
+    NativeReference ref = new NativeReference(q, new Object(), 1L, 7L);
+    set.add(ref);
+    assertEquals(set.remove(ref), 7L);
+    assertEquals(ref.cleanup, 0L);
+    assertEquals(set.remove(ref), 0L);
+  }
+
   /**
    * Directly seeds a {@code Pool} (bypassing the public {@code add}, which
    * refuses zero-cleanup entries) so {@link ReferenceSet#flush} has a
