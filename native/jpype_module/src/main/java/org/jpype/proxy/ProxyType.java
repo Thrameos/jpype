@@ -303,7 +303,7 @@ public final class ProxyType
       if (handler instanceof ProxyInstance)
       {
         ProxyInstance jpypeHandler = (ProxyInstance) handler;
-        return jpypeHandler.instance;
+        return jpypeHandler.liveInstance();
       }
     } catch (IllegalArgumentException e)
     {
@@ -321,7 +321,7 @@ public final class ProxyType
     if (!(handler instanceof ProxyInstance))
       return 0L;
     ProxyInstance proxy = ((ProxyInstance) handler);
-    return proxy.instance;
+    return proxy.liveInstance();
   }
 
 }

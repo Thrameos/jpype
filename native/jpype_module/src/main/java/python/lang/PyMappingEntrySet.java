@@ -100,32 +100,34 @@ public class PyMappingEntrySet<K extends PyObject, V extends PyObject> extends A
    * Adds the specified entry to the mapping.
    *
    * @param e the entry to add
-   * @return {@code true} if the entry was added successfully, meaning the key
-   * did not previously exist in the mapping; {@code false} if the key already
-   * existed and its value was updated.
+   * @return {@code true} if the set changed: the key was absent, or held
+   * another value, which is replaced.
    */
   @Override
   public boolean add(Map.Entry<K, V> e)
   {
-    boolean previous = this.map.containsKey(e.getKey());
-    this.map.putAny(e.getKey(), e.getValue());
-    return !previous;
+    Object key = e.getKey();
+    boolean changed = !this.map.containsKey(key)
+            || !java.util.Objects.equals(this.map.get(key), e.getValue());
+    this.map.putAny(key, e.getValue());
+    return changed;
   }
 
   /**
    * Adds all entries in the specified collection to the mapping.
    *
    * @param c the collection of entries to add
-   * @return {@code true} if all entries were added successfully
+   * @return {@code true} if the set changed
    */
   @Override
   public boolean addAll(Collection<? extends Map.Entry<K, V>> c)
   {
+    boolean changed = false;
     for (Map.Entry<K, V> v : c)
     {
-      this.add(v);
+      changed |= this.add(v);
     }
-    return true;
+    return changed;
   }
 
   /**

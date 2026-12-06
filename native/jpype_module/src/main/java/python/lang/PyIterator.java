@@ -50,7 +50,7 @@ public class PyIterator<T> implements Iterator<T>
       return !done;
     check = true;
     if (yield == null)
-      yield = (T) builtin.next(iter, MainInterpreter.stop);
+      yield = (T) builtin.next(iter, builtin.stop());
     done = isStop(builtin, yield);
     return !done;
   }
@@ -72,7 +72,7 @@ public class PyIterator<T> implements Iterator<T>
    */
   static boolean isStop(PyBuiltIn builtin, Object value)
   {
-    PyObject stop = MainInterpreter.stop;
+    PyObject stop = builtin.stop();
     return value != null
             && value.getClass() == stop.getClass()
             && builtin.backend.isSame(value, stop);

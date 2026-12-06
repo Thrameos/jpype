@@ -287,6 +287,12 @@ class ShutdownTest(unittest.TestCase):
         cls.jcls = jpype.JClass("java.lang.String")
         cls.jarray = jpype.JArray(jpype.JInt)([1, 2, 3, 4])
         cls.jiter_type = type(iter(cls.jarray))
+        cls.jchar = jpype.JChar("a")
+        cls.jcharacter = jpype.java.lang.Character("b")
+        cls.jbool = jpype.JBoolean(True)
+        cls.jboolean = jpype.java.lang.Boolean(True)
+        cls.jmethod = [cls.jcls.valueOf]  # not bound through the test class
+        cls.jinteger = jpype.JClass("java.lang.Integer")
 
         # Then blow everything up
         jpype.shutdownJVM()
@@ -339,3 +345,27 @@ class ShutdownTest(unittest.TestCase):
     def testStringStr(self):
         with self.assertRaises(jpype.JVMNotRunning):
             str(type(self).jstr)
+
+    def testCharSlots(self):
+        # The JPClass behind a char value is freed with the JVM.
+        for c in (type(self).jchar, type(self).jcharacter):
+            for op in (str, repr, hash, bool, int, lambda c: c == "a", lambda c: c + 1):
+                with self.assertRaises(jpype.JVMNotRunning):
+                    op(c)
+
+    def testBooleanStr(self):
+        for b in (type(self).jbool, type(self).jboolean):
+            with self.assertRaises(jpype.JVMNotRunning):
+                str(b)
+            with self.assertRaises(jpype.JVMNotRunning):
+                repr(b)
+
+    def testMethodAttributes(self):
+        m = type(self).jmethod[0]
+        for op in (lambda: m.__name__, m._isBeanAccessor, m._isBeanMutator):
+            with self.assertRaises(jpype.JVMNotRunning):
+                op()
+
+    def testFieldDelete(self):
+        with self.assertRaises(jpype.JVMNotRunning):
+            del type(self).jinteger.MAX_VALUE

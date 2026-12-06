@@ -35,6 +35,8 @@ Java_org_jpype_manager_StringManager_impl(JNIEnv *env, jclass obj, jlong context
 	PyJPModuleState* st = context->modulestate;
 	JPJavaFrame frame = JPJavaFrame::external(env, context);
 	JPPyCallAcquire callback(st);
+	if (!callback.acquired())
+		return 0;
 	try
 	{
 		if (st->strings_dict == nullptr)

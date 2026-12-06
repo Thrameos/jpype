@@ -457,7 +457,10 @@ class Launcher
         })
         {
           String path = probed.getProperty(lib);
-          if (path == null || !fileStamp(path).equals(allCache.getProperty(key + "#" + lib)))
+          // A probe that found no JPype is not reused (older versions
+          // saved one): installing it later must be noticed.
+          if (path == null || "NOT_FOUND".equals(path)
+                  || !fileStamp(path).equals(allCache.getProperty(key + "#" + lib)))
             return false;
         }
         return true;
@@ -496,7 +499,7 @@ class Launcher
         probedProps.clear();
         executeProbe(probedProps); // Re-probe after install
       }
-      if (!noCache)
+      if (!noCache && !"NOT_FOUND".equals(probedProps.getProperty(JPYPE_VER)))
         saveCache(key, pythonExecutable, probedProps);
     }
     applyDefaults(probedProps);

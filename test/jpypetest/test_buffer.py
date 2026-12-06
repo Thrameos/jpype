@@ -338,6 +338,25 @@ class BufferTestCase(common.JPypeTestCase):
                                 self.assertEqual(list(make()), [1, math.trunc(v), 2])
 
     @common.requireNumpy
+    def testExportWhileAnotherIsOpen(self):
+        # Each export shows the array as it was when that export was made.
+        a = JArray(JInt)([1, 2, 3])
+        first = np.asarray(a)
+        a[0] = 99
+        second = np.asarray(a)
+        self.assertEqual(second[0], 99)
+        self.assertEqual(first[0], 1)
+
+    @common.requireNumpy
+    def testMultiDimExportWhileAnotherIsOpen(self):
+        a = JArray(JInt, 2)([[1, 2], [3, 4]])
+        first = np.asarray(a)
+        a[1][0] = 99
+        second = np.asarray(a)
+        self.assertEqual(second.tolist(), [[1, 2], [99, 4]])
+        self.assertEqual(first.tolist(), [[1, 2], [3, 4]])
+
+    @common.requireNumpy
     def testFloatNarrowingOnCast(self):
         # The explicit cast takes its own 1-D fast path.
         for jtype in (JInt, JLong, JShort, JByte):

@@ -53,12 +53,18 @@ void JPMethod::setParameters(
 		JPClass *returnType,
 		JPClassList&& parameterTypes)
 {
-	m_ReturnType = returnType;
+	// Runs in the Java callback, without the GIL.  Another thread may be
+	// filling the same method or already reading what the first filled.
+	std::lock_guard<std::mutex> guard(m_TypesLock);
+	if (m_TypesReady.load(std::memory_order_relaxed))
+		return;
 	m_ParameterTypes = parameterTypes;
 	// The method id of a proxy class method belongs to an interface or
 	// Object, but the receiver must still be the proxy class.
 	if (isProxy() && !isStatic() && !m_ParameterTypes.empty())
 		m_ParameterTypes[0] = m_Class;
+	m_ReturnType = returnType;
+	m_TypesReady.store(true, std::memory_order_release);
 }
 
 string JPMethod::toString() const
@@ -432,7 +438,7 @@ bool JPMethod::checkMoreSpecificThan(JPMethod* other) const
 
 void JPMethod::ensureTypeCache(JPJavaFrame& frame)
 {
-	if (m_ReturnType != (JPClass*) (-1))
+	if (m_TypesReady.load(std::memory_order_acquire))
 		return;
 
 	frame.getContext()->getTypeManager()->populateMethod(frame, this, frame.retrieveGlobal(m_Method));

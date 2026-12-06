@@ -250,6 +250,13 @@ extern "C" JNIEXPORT jobject JNICALL Java_org_jpype_proxy_ProxyInstance_hostInvo
 
 	// We need the resources to be held for the full duration of the proxy.
 	JPPyCallAcquire callback(context->modulestate);
+	// Shutting down since the check above.
+	if (!callback.acquired())
+	{
+		jclass ise = env->FindClass("java/lang/IllegalStateException");
+		env->ThrowNew(ise, "JPype Proxy invoked after the Python Interpreter was terminated.");
+		return nullptr;
+	}
 	try
 	{
 		JP_TRACE_IN("JPype_InvocationHandler_hostInvoke");
@@ -328,7 +335,8 @@ extern "C" JNIEXPORT jobject JNICALL Java_org_jpype_proxy_ProxyInstance_hostInvo
 				auto *boxed =  dynamic_cast<JPBoxedType *>( (dynamic_cast<JPPrimitiveType*>( returnClass))->getBoxedClass(frame));
 				jvalue res2;
 				res2.l = boxed->box(frame, res);
-				return res2.l;
+				// The box is a local in this frame, which is popped on return.
+				return frame.keep(res2.l);
 			}
 			if (returnClass->findJavaConversion(returnMatch) == JPMatch::_none)
 			{
@@ -440,6 +448,9 @@ jvalue JPProxy::getProxy(JPJavaFrame& frame)
 			v[1].z = m_Spread;
 			instance = frame.CallObjectMethodA(frame.retrieveGlobal(m_ProxyType),
 					frame.getContext()->m_ProxyType_newInstanceID, v);
+			// The previous instance was collected; drop its weak reference.
+			if (m_Ref != nullptr)
+				m_Context->ReleaseWeakGlobalRef(m_Ref);
 			m_Ref = frame.NewWeakGlobalRef(instance);
 		} catch (...)
 		{

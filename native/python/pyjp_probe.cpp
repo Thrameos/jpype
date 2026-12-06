@@ -225,10 +225,15 @@ void collectInterfacesRecursive(JPClass* currentClass, std::set<JPClass*>& visit
 PyObject* PyJP_probe(PyJPModuleState* st, PyTypeObject *type)
 {
 	// We would start by checking the cache here.  PyObject_GetItem returns
-	// a new reference, so the holder takes ownership rather than adding one.
-	JPPyObject cached = JPPyObject::accept(PyObject_GetItem(st->cacheDict, (PyObject*) type));
-	if (cached.isValid())
-		return cached.keep();
+	// a new reference, which is passed on to the caller.
+	// Not JPPyObject::accept, which would clear the error looked at below.
+	PyObject *cached = PyObject_GetItem(st->cacheDict, (PyObject*) type);
+	if (cached != nullptr)
+		return cached;
+	// A miss is KeyError.  Anything else is a lazy registration the cache
+	// made on the miss failing, reported once (see _LazyCache).
+	if (!PyErr_ExceptionMatches(PyExc_KeyError))
+		return nullptr;
 	PyErr_Clear();
 
 	// Safety check: Ensure our late-binding ready() milestone was reached
@@ -359,7 +364,11 @@ PyObject* PyJP_pyobject(PyJPModuleState* st, PyTypeObject *target_type, PyObject
 	}
 
 	// Probe using the targeted type class to find matching method definitions
-	JPPyObject probe_result = JPPyObject::accept(PyJP_probe(st, Py_TYPE(object_to_cast)));
+	// Not accept(), which would clear the error returned with nullptr.
+	PyObject *probed = PyJP_probe(st, Py_TYPE(object_to_cast));
+	if (probed == nullptr)
+		return nullptr;
+	JPPyObject probe_result = JPPyObject::accept(probed);
 	if (!probe_result.isValid())
 		return nullptr;
 

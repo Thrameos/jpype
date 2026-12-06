@@ -545,6 +545,11 @@ class TestPyBuiltInSuite(common.JPypeTestCase):
         self.assertEqual(int(j_result), 30)
 
 
+    def testPyobjectTargetMustBeAType(self):
+        for target in (1, object(), JClass("python.lang.PyObject").class_):
+            with self.assertRaises(TypeError):
+                _jpype.pyobject(target, object())
+
     def testSubinterfaceMethodsWin(self):
         # A Python list matches PyList, then the interfaces PyList extends;
         # where their tables both name a method, PyList's own is used.

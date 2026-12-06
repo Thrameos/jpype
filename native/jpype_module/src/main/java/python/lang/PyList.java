@@ -193,7 +193,8 @@ public interface PyList extends PySequence<PyObject>
   }
 
   /**
-   * Returns an iterator over the elements in the list.
+   * Returns an iterator over the elements in the list.  It supports
+   * {@code remove()}, so {@code removeIf} works on a list.
    *
    * @return an {@link Iterator} for the list elements.
    */
@@ -201,7 +202,7 @@ public interface PyList extends PySequence<PyObject>
   @Override
   default Iterator<PyObject> iterator()
   {
-    return new PyIterator<>(this.iter());
+    return this.listIterator();
   }
 
   /**

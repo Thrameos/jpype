@@ -71,6 +71,22 @@ public class PyBuiltIn
     this.backend = backend;
   }
 
+  private PyObject stop;
+
+  /**
+   * This interpreter's end-of-iteration sentinel, for
+   * {@code next(iter, stop)}.  Each interpreter needs its own: an object of
+   * another interpreter can't be passed into this one.
+   *
+   * @return the sentinel, the same object on every call.
+   */
+  public synchronized PyObject stop()
+  {
+    if (stop == null)
+      stop = backend.object();
+    return stop;
+  }
+
   /**
    * Creates a new Python float object.
    *

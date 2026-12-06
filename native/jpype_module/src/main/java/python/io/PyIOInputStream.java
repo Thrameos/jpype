@@ -90,6 +90,12 @@ final class PyIOInputStream extends InputStream
   @Override
   public int read() throws IOException
   {
+    // Unbuffered: take no more from the stream than was asked for.
+    if (buffer.length == 0)
+    {
+      byte[] one = new byte[1];
+      return readInto(one, 0, 1) == 0 ? -1 : one[0] & 0xFF;
+    }
     if (pos >= limit && fill() == 0)
       return -1;
     return buffer[pos++] & 0xFF;

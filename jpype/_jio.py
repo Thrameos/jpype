@@ -133,7 +133,8 @@ class _JavaTextIO(io.TextIOBase):
     def readline(self, size=-1):
         parts = []
         total = 0
-        while True:
+        # The limit is checked before reading: readline(0) consumes nothing.
+        while size is None or size < 0 or total < size:
             ch = self._read_chunk(1)
             if ch is None:
                 break
@@ -141,11 +142,12 @@ class _JavaTextIO(io.TextIOBase):
             total += 1
             if ch == "\n":
                 break
-            if size is not None and size >= 0 and total >= size:
-                break
         return "".join(parts)
 
     def flush(self):
+        # IOBase.close() flushes once more after the Java stream is closed.
+        if getattr(self, "_java_closed", False):
+            return
         if hasattr(self._stream, "flush"):
             self._stream.flush()
 
@@ -153,8 +155,16 @@ class _JavaTextIO(io.TextIOBase):
         return False
 
     def close(self):
-        self._stream.close()
-        super().close()
+        if self.closed:
+            return
+        try:
+            self.flush()
+        finally:
+            self._java_closed = True
+            try:
+                self._stream.close()
+            finally:
+                super().close()
 
     def __del__(self):
         # io.IOBase closes on garbage collection, but the Java stream is not

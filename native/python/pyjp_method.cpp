@@ -63,14 +63,13 @@ struct PyJPMethod
 	X(func_annotations) X(func_qualname) \
 	PYJP_FUNC_EXTRA_3_10(X) PYJP_FUNC_EXTRA_3_12(X) PYJP_FUNC_EXTRA_3_14(X)
 
-static inline int PyJPMethod_checkContext(PyJPMethod* self)
+// Raises unless the method can be used: shutdownJVM() frees the
+// JPMethodDispatch this object points to.
+static inline void PyJPMethod_checkContext(PyJPMethod* self)
 {
 	if (self == nullptr || self->m_State == nullptr || self->m_State->context == nullptr)
-	{
-		PyErr_SetString(PyExc_RuntimeError, "JPype module context is not available");
-		return 0;
-	}
-	return 1;
+		JP_RAISE(PyExc_RuntimeError, "JPype module context is not available");
+	_ASSERT_JVM_RUNNING(self->m_State->context);
 }
 
 static int PyJPMethod_traverse(PyJPMethod *self, visitproc visit, void *arg)

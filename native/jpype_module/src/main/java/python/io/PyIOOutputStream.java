@@ -93,6 +93,15 @@ final class PyIOOutputStream extends java.io.OutputStream
   public void write(int b) throws IOException
   {
     ensureOpen();
+    // Unbuffered: each write reaches the stream at once.
+    if (buffer.length == 0)
+    {
+      send(new byte[]
+      {
+        (byte) b
+      });
+      return;
+    }
     if (count >= buffer.length)
       flushBuffer();
     buffer[count++] = (byte) b;

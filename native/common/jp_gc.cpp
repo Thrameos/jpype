@@ -152,7 +152,7 @@ void JPGarbageCollection::triggered()
 		{
 			// Lock Python so we can trigger a GC
 			JPPyCallAcquire callback(m_Context->modulestate);
-			if (running)
+			if (running && callback.acquired())
 				PyGC_Collect();
 		} catch (...) // GCOVR_EXCL_LINE
 		{

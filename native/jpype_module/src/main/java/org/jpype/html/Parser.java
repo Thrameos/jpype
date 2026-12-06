@@ -103,7 +103,7 @@ public class Parser<T>
         if (last != match)
           flushTokens(outgoing);
         if (!outgoing.hasRemaining())
-          flushTokens(outgoing);
+          flushFull(outgoing);
         outgoing.put(b);
       } else
       {
@@ -122,8 +122,29 @@ public class Parser<T>
   {
     if (outgoing.position() == 0)
       return;
-    processToken(last, new String(outgoing.array(), 0, outgoing.position()));
+    processToken(last, new String(outgoing.array(), 0, outgoing.position(),
+            java.nio.charset.StandardCharsets.UTF_8));
     outgoing.rewind();
+  }
+
+  /**
+   * Sends part of a run too long for the buffer.  The bytes of a UTF-8
+   * character it would cut in two stay for the next part, which completes
+   * them; the parts are joined again as text.
+   */
+  private void flushFull(ByteBuffer outgoing)
+  {
+    byte[] a = outgoing.array();
+    int end = outgoing.position();
+    int start = end - 1;
+    while (start > 0 && end - start < 4 && (a[start] & 0xC0) == 0x80)
+      start--;
+    int lead = a[start] & 0xFF;
+    int need = lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : lead >= 0xC0 ? 2 : 1;
+    int cut = (end - start < need) ? start : end;
+    processToken(last, new String(a, 0, cut, java.nio.charset.StandardCharsets.UTF_8));
+    System.arraycopy(a, cut, a, 0, end - cut);
+    outgoing.position(end - cut);
   }
 
   /**

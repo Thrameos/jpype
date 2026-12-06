@@ -113,7 +113,6 @@ struct PyJPArray
 {
 	PyObject_HEAD
 	JPArray *m_Array;
-	JPArrayView *m_View;
 	// Fixed-offset Java-value slot (see PyJPClass_FromSpecWithBases in
 	// pyjp.h/pyjp_class.cpp) -- Array is always single-inheritance below
 	// Object, so it can go straight to concrete like Exception. A bare
@@ -164,7 +163,9 @@ struct PyJPModuleState
 	// orphan and make Py_EndInterpreter fail with "not the last thread").
 	PyThreadState* root_tstate;
 	bool is_main_interpreter;  // true if this is the main Python interpreter
-	bool is_shutting_down;     // true when interpreter is finalizing - don't call Python APIs
+	// true when interpreter is finalizing - don't call Python APIs.  Read
+	// by other threads without the GIL.
+	std::atomic<bool> is_shutting_down;
 	// Shared with the threads that kept a thread state of this interpreter.
 	std::shared_ptr<JPKeptLife>* kept_life;
 	int count;

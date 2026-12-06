@@ -569,15 +569,15 @@ JNIEXPORT jobject JNICALL Java_org_jpype_internal_NativeLauncherControl_startSub
 		// Only launch() throws, so the new subinterpreter is current and
 		// holds its GIL; report the error, then dispose of the interpreter.
 		convertException(env, ex);
-		if (tstate != NULL)
-			abortSubInterpreter(env, tstate, bound);
 	}
 	catch (...)
 	{
 		fail(env, "C++ exception during subinterpreter start");
-		if (tstate != NULL)
-			abortSubInterpreter(env, tstate, bound);
 	}
+	// Outside the handlers: ending the interpreter frees the context that
+	// a caught JPJavaError releases its reference through.
+	if (tstate != NULL)
+		abortSubInterpreter(env, tstate, bound);
 	return nullptr;
 #endif
 }
@@ -590,6 +590,11 @@ JNIEXPORT void JNICALL Java_org_jpype_internal_NativeLauncherControl_interactive
 	try
 	{
 		JPPyCallAcquire callback(context->modulestate);
+		if (!callback.acquired())
+		{
+			fail(env, "Python interpreter is shutting down");
+			return;
+		}
 		PyRun_InteractiveLoop(stdin, "<stdin>");
 	} catch (JPBaseError& ex)
 	{
@@ -831,14 +836,25 @@ JNIEXPORT jboolean JNICALL Java_org_jpype_internal_NativeLauncherControl_isFreeT
 // Whether the calling thread is running Python code in the context's
 // interpreter: a thread Python started, or Python code that called Java on
 // this thread.  Closing that interpreter from it would wait for itself.
-JNIEXPORT jboolean JNICALL Java_org_jpype_internal_NativeLauncherControl_isRunningPython
+// The context's interpreter, taken while the context is alive: a close
+// running on another thread may free the context before isRunningPython
+// is asked, which then only compares the address.
+JNIEXPORT jlong JNICALL Java_org_jpype_internal_NativeLauncherControl_interpreterAddress
 (JNIEnv *env, jclass cls, jlong ctx)
 {
 	auto* context = (JPContext*) ctx;
-	if (context == nullptr)
+	if (context == nullptr || context->modulestate == nullptr)
+		return 0;
+	return (jlong) context->modulestate->interp_state;
+}
+
+JNIEXPORT jboolean JNICALL Java_org_jpype_internal_NativeLauncherControl_isRunningPython
+(JNIEnv *env, jclass cls, jlong interpAddress)
+{
+	if (interpAddress == 0)
 		return JNI_FALSE;
 #if PY_VERSION_HEX>=0x030c0000
-	PyInterpreterState* interp = context->modulestate->interp_state;
+	auto* interp = (PyInterpreterState*) interpAddress;
 	PyThreadState* current = _PyThreadState_GetCurrent();
 #else
 	PyInterpreterState* interp = PyInterpreterState_Main();

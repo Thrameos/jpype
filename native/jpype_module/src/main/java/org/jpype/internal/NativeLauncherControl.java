@@ -95,9 +95,20 @@ public class NativeLauncherControl
    * of the context: a thread Python started, or Python code that called
    * Java on this thread.
    *
-   * @param context the native context address.
+   * @param interpreter the interpreter's address, from
+   * {@link #interpreterAddress(long)}.
    * @return true if it is.
    */
-  public native static boolean isRunningPython(long context);
+  public native static boolean isRunningPython(long interpreter);
+
+  /**
+   * The address of a context's Python interpreter, for
+   * {@link #isRunningPython(long)}, which can then be asked after the
+   * context is freed.
+   *
+   * @param context the native context address, which must be alive.
+   * @return the address, or 0.
+   */
+  public native static long interpreterAddress(long context);
 
 }

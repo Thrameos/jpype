@@ -76,6 +76,9 @@ JNIEXPORT void JNICALL Java_org_jpype_ref_NativeReference_removeHostReference
 			return;
 		JPJavaFrame frame = JPJavaFrame::external(env, context);
 		JPPyCallAcquire callback(context->modulestate);
+		// Shutting down since the check above; the context frees it.
+		if (!callback.acquired())
+			return;
 		if (cleanup != 0)
 		{
 			auto func = (JCleanupHook) cleanup;

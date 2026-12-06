@@ -388,9 +388,11 @@ public class PyChainMapNGTest extends PyTestHarness
     assertTrue(added);
     assertEquals(cm.get(context.str("z")).toString(), "9");
 
-    // Re-adding the same key updates the value and reports false (already present).
+    // Re-adding the same key with a new value replaces the entry, which
+    // changes the set (Set.add's contract); the same entry again does not.
     boolean addedAgain = entries.add(new java.util.AbstractMap.SimpleEntry<>(context.str("z"), context.$int(10)));
-    assertFalse(addedAgain);
+    assertTrue(addedAgain);
+    assertFalse(entries.add(new java.util.AbstractMap.SimpleEntry<>(context.str("z"), context.$int(10))));
     assertEquals(cm.get(context.str("z")).toString(), "10");
 
     entries.clear();

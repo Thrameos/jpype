@@ -749,6 +749,21 @@ class DispatchCacheContentsTestCase(common.JPypeTestCase):
         self.checkHistory(self.Contents.e, plain, withz)
         self.assertEqual(self.Contents.e(withz), "e(Number)")
 
+    def testTypeChangedAfterUse(self):
+        # A conversion found for a type holds only while the type is
+        # unchanged.
+        Integer = JClass("java.lang.Integer")
+
+        class X:
+            pass
+        with self.assertRaises(TypeError):
+            Integer.bitCount(X())
+        X.__index__ = lambda self: 7
+        self.assertEqual(Integer.bitCount(X()), 3)
+        del X.__index__
+        with self.assertRaises(TypeError):
+            Integer.bitCount(X())
+
     def testUnusualArguments(self):
         # Arguments whose __class__ raises or is not their real type are
         # hashed by their real type.

@@ -420,10 +420,12 @@ void JPPyErr::restore(JPPyObject& exceptionValue)
 // Python < 3.12: Simple GIL state API works for everything
 JPPyCallAcquire::JPPyCallAcquire(PyJPModuleState* st)
 {
-	// If interpreter is shutting down, don't acquire GIL - mark as cancelled
+	// If interpreter is shutting down, don't acquire GIL - mark as cancelled.
+	// Only the thread closing it, which holds the GIL, may go on.
 	if (st->is_shutting_down)
 	{
 		m_NewState = -1;
+		m_Acquired = _PyThreadState_UncheckedGet() != nullptr;
 		return;
 	}
 	bool fresh = PyGILState_GetThisThreadState() == nullptr;
@@ -450,12 +452,15 @@ extern "C" PyThreadState* _PyThreadState_GetCurrent(void);
 
 JPPyCallAcquire::JPPyCallAcquire(PyJPModuleState* st)
 {
-    // If interpreter is shutting down, don't acquire GIL - mark as cancelled
+    // If interpreter is shutting down, don't acquire GIL - mark as cancelled.
+    // Only the thread closing it, which holds the GIL, may go on.
     m_Kept = false;
     if (st->is_shutting_down)
     {
         m_NewState = nullptr;
         m_UseGILState = false;
+        PyThreadState* current = _PyThreadState_GetCurrent();
+        m_Acquired = current != nullptr && current->interp == st->interp_state;
         return;
     }
 

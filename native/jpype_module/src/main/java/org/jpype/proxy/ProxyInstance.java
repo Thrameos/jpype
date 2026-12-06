@@ -22,6 +22,15 @@ public class ProxyInstance implements InvocationHandler
   // argument, as Java passes it.
   private final boolean spread;
 
+  /**
+   * The native proxy, or 0 once its interpreter is being ended, which frees
+   * it; this handler, and exceptions holding it, can outlive that.
+   */
+  long liveInstance()
+  {
+    return type.context.isNativeAlive() ? instance : 0L;
+  }
+
   public ProxyInstance(ProxyType type, long instance, boolean spread)
   {
     this.type = type;
@@ -115,7 +124,7 @@ public class ProxyInstance implements InvocationHandler
     }
 
     int total = flat == null ? 0 : flat.length;
-    long[] scratch = get(total);
+    long[] scratch = take(total);
     for (int i = 0; i < total; ++i)
     {
       long cls = type.typeManager.findClassForObject(flat[i]);
@@ -125,7 +134,14 @@ public class ProxyInstance implements InvocationHandler
     }
 
     // Resolve method parameter and return types
-    Object result = hostInvoke(md.name, instance, md.returnType, scratch, flat, posCount, kwCount);
+    Object result;
+    try
+    {
+      result = hostInvoke(md.name, instance, md.returnType, scratch, flat, posCount, kwCount);
+    } finally
+    {
+      release(scratch);
+    }
 
     if (result != scratch)
       return result;
@@ -140,25 +156,29 @@ public class ProxyInstance implements InvocationHandler
 
   private static final int INITIAL_SIZE = 16;
 
-  private static final ThreadLocal<long[]> CACHE = ThreadLocal.withInitial(() -> new long[INITIAL_SIZE]);
+  private static final ThreadLocal<long[]> CACHE = new ThreadLocal<>();
 
   /**
-   * Ensures the current thread's cache is at least 'requiredSize'. Returns the
-   * (possibly new) array.
+   * Takes the current thread's scratch array, at least 'requiredSize' long.
+   * It stays taken until {@link #release(long[])}: a call nested in this one
+   * (Python code run while it converts) gets an array of its own instead of
+   * overwriting this call's types.
    *
-   * @param requiredSize
-   * @return
+   * @param requiredSize the length needed.
+   * @return the array.
    */
-  public static long[] get(int requiredSize)
+  static long[] take(int requiredSize)
   {
     long[] current = CACHE.get();
-    if (current.length < requiredSize)
-    {
-      long[] next = new long[requiredSize];
-      CACHE.set(next);
-      return next;
-    }
+    if (current == null || current.length < requiredSize)
+      return new long[Math.max(requiredSize, INITIAL_SIZE)];
+    CACHE.set(null);
     return current;
+  }
+
+  static void release(long[] scratch)
+  {
+    CACHE.set(scratch);
   }
 
   /**

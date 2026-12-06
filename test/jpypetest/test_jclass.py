@@ -15,6 +15,7 @@
 #   See NOTICE file for details.
 #
 # *****************************************************************************
+import sys
 import _jpype
 import jpype
 from jpype.types import *
@@ -482,3 +483,24 @@ class JClassGenericWrapperTestCase(common.JPypeTestCase):
                 except (AttributeError, TypeError):
                     pass
         self.assertEqual(sys.getrefcount(item), before)
+
+
+class JClassFreeTestCase(common.JPypeTestCase):
+
+    def testFreedTypeReleasesBasesAndMetaclass(self):
+        import gc
+        Obj = JClass("java.lang.Object")
+        meta = type(Obj)
+        gc.collect()
+        before = sys.getrefcount(Obj), sys.getrefcount(meta)
+        for _ in range(100):
+            try:
+                class X(Obj):
+                    pass
+            except TypeError:
+                pass
+            X = None
+        gc.collect()
+        after = sys.getrefcount(Obj), sys.getrefcount(meta)
+        self.assertLess(after[0] - before[0], 10)
+        self.assertLess(after[1] - before[1], 10)

@@ -485,6 +485,24 @@ void JPClass::clearConversionCache()
 	m_ConversionCache.clear();
 }
 
+// The type's version tag, which CPython changes whenever the type is
+// modified and never gives two types; 0 when it has none, which is not
+// cached (a cached result would outlive a change to the type, or pass to
+// another type later allocated at the same address).
+static uint32_t typeVersionTag(PyTypeObject *type)
+{
+	if (!PyType_HasFeature(type, Py_TPFLAGS_VALID_VERSION_TAG))
+	{
+#if PY_VERSION_HEX >= 0x030C0000
+		if (!PyUnstable_Type_AssignVersionTag(type))
+			return 0;
+#else
+		return 0;
+#endif
+	}
+	return type->tp_version_tag;
+}
+
 JPMatch::Type JPClass::findJavaConversion(JPMatch &match)
 {
 	JP_TRACE_IN("JPClass::findJavaConversion");
@@ -496,9 +514,10 @@ JPMatch::Type JPClass::findJavaConversion(JPMatch &match)
 	}
 
 	auto *type = Py_TYPE(match.object);
+	uint32_t tag = typeVersionTag(type);
 	JPConversion *cachedConversion;
 	JPMatch::Type cachedType;
-	if (m_ConversionCache.lookup(type, cachedConversion, cachedType))
+	if (tag != 0 && m_ConversionCache.lookup(type, tag, cachedConversion, cachedType))
 	{
 		match.conversion = cachedConversion;
 		// See the comment on m_ConversionCache: every cacheable conversion
@@ -511,8 +530,10 @@ JPMatch::Type JPClass::findJavaConversion(JPMatch &match)
 
 	match.cacheable = true;
 	JPMatch::Type result = findJavaConversionImpl(match);
-	if (match.cacheable)
-		m_ConversionCache.store(type, match.conversion, result);
+	// Read again: the search may run code that changes the type.
+	tag = typeVersionTag(type);
+	if (match.cacheable && tag != 0)
+		m_ConversionCache.store(type, tag, match.conversion, result);
 	return result;
 	JP_TRACE_OUT;
 }

@@ -125,6 +125,18 @@ public class JPypeScriptEngine extends AbstractScriptEngine implements Invocable
 
     PyDict globals = scope.globals();
     pushBindings(globals, globalScope);
+    // Names only the global scope supplies, with the values given to the
+    // script: written back only if the script changes them, so a later
+    // change to the global scope is not hidden by a stale engine copy.
+    Map<String, PyObject> fromGlobal = new java.util.HashMap<>();
+    if (globalScope != null)
+    {
+      for (String key : globalScope.keySet())
+      {
+        if (engineScope == null || !engineScope.containsKey(key))
+          fromGlobal.put(key, globals.get(key));
+      }
+    }
     pushBindings(globals, engineScope);
 
     try
@@ -143,7 +155,7 @@ public class JPypeScriptEngine extends AbstractScriptEngine implements Invocable
         scope.exec(script);
         result = null;
       }
-      writeBack(globals, engineScope);
+      writeBack(globals, engineScope, fromGlobal);
       return result;
     } catch (PyBaseException ex)
     {
@@ -292,7 +304,20 @@ public class JPypeScriptEngine extends AbstractScriptEngine implements Invocable
    * globals dict that lacks it - an implementation artifact, not something
    * the caller put there.
    */
-  private static void writeBack(PyDict namespace, Bindings target)
+  /**
+   * Whether two lookups gave the same value.  None is null; a Java object
+   * comes back in a new wrapper each time, so the objects inside compare.
+   */
+  private static boolean sameValue(PyDict namespace, PyObject a, PyObject b)
+  {
+    if (a == null || b == null)
+      return a == b;
+    if (a instanceof PyJavaObject && b instanceof PyJavaObject)
+      return ((PyJavaObject) a).get() == ((PyJavaObject) b).get();
+    return namespace.builtin().getBackend().isSame(a, b);
+  }
+
+  private static void writeBack(PyDict namespace, Bindings target, Map<String, PyObject> fromGlobal)
   {
     if (target == null)
       return;
@@ -301,6 +326,11 @@ public class JPypeScriptEngine extends AbstractScriptEngine implements Invocable
       String key = entry.getKey().toString();
       if ("__builtins__".equals(key))
         continue;
+      if (fromGlobal.containsKey(key))
+      {
+        if (sameValue(namespace, fromGlobal.get(key), entry.getValue()))
+          continue;
+      }
       target.put(key, toNative(entry.getValue()));
     }
   }

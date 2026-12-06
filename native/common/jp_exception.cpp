@@ -429,6 +429,13 @@ void JPPythonError::toJava(JPContext* context)
 	try
 	{
 		JPPyCallAcquire callback(context->modulestate);
+		if (!callback.acquired())
+		{
+			// Shutting down: the message, without Python.
+			JPJavaFrame frame = JPJavaFrame::outer(context);
+			frame.ThrowNew(context->m_RuntimeException, what());
+			return;
+		}
 		// convertPythonToJava() expects to find the exception live on the
 		// thread state - restore what was fetched off it at throw time.
 		JPPyErr::restore(m_PyExcValue);
@@ -513,6 +520,11 @@ void JPInternalError::toJava(JPContext* context)
 		if (!isOSError())
 		{
 			JPPyCallAcquire callback(context->modulestate);
+			if (!callback.acquired())
+			{
+				frame.ThrowNew(context->m_RuntimeException, mesg);
+				return;
+			}
 			PyErr_SetString((PyObject*) getPyExcType(), mesg);
 			convertPythonToJava(context, mesg);
 			return;

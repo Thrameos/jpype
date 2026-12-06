@@ -270,7 +270,9 @@ class JShortTestCase(common.JPypeTestCase):
         self.checkTypeFail(JBoolean(False))
 
     def testCheckJChar(self):
-        self.checkType(JChar("A"))
+        # char to short narrows (JLS 5.1.3); Java does not pass a char
+        # where a short is taken.
+        self.checkTypeFail(JChar("A"))
 
     def testCheckJByte(self):
         self.checkType(JByte(-128))

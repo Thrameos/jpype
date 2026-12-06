@@ -116,9 +116,9 @@ public class MethodResolution
   {
     return l;
   }
-  static HashMap<Class, Class[]> CONVERSION = new HashMap<>();
+  static final HashMap<Class, Class[]> CONVERSION = new HashMap<>();
 
-  
+  static
   {
     CONVERSION.put(Byte.TYPE,
             of(Byte.TYPE, Byte.class, Short.TYPE, Short.class,

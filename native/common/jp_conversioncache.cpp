@@ -15,48 +15,60 @@
  *****************************************************************************/
 #include "jpype.h"
 #include "jp_conversioncache.h"
+#include <array>
+#include <mutex>
 
 namespace
 {
-// JPMatch::Type only needs the low 3 bits; JPConversion* singletons are
-// ordinary statically/heap allocated C++ objects, so their alignment always
-// leaves at least those 3 low bits free to steal.
-constexpr uintptr_t TYPE_MASK = 0x7;
+constexpr uint64_t TYPE_MASK = 0x7;
+constexpr int INDEX_SHIFT = 3;
+constexpr uint64_t INDEX_MASK = 0xFF;
+constexpr int TAG_SHIFT = 32;
 
-uintptr_t pack(JPConversion* conversion, JPMatch::Type type)
-{
-	auto bits = reinterpret_cast<uintptr_t>(conversion);
-	JP_TRACE("JPConversionCache::pack", (bits & TYPE_MASK) == 0);
-	return bits | (static_cast<uintptr_t>(type) & TYPE_MASK);
-}
+// Conversions are static singletons; they are numbered here as they are
+// first stored.  Entries are only ever added.
+constexpr size_t MAX_CONVERSIONS = INDEX_MASK + 1;
+std::array<JPConversion*, MAX_CONVERSIONS> s_Conversions{};
+size_t s_ConversionCount = 0;
+std::mutex s_ConversionLock;
 
-JPConversion* unpackConversion(uintptr_t packed)
+// The conversion's number, or -1 when the table is full (not cached).
+int conversionIndex(JPConversion* conversion)
 {
-	return reinterpret_cast<JPConversion*>(packed & ~TYPE_MASK);
-}
-
-JPMatch::Type unpackType(uintptr_t packed)
-{
-	return static_cast<JPMatch::Type>(packed & TYPE_MASK);
+	std::lock_guard<std::mutex> guard(s_ConversionLock);
+	for (size_t i = 0; i < s_ConversionCount; ++i)
+	{
+		if (s_Conversions[i] == conversion)
+			return (int) i;
+	}
+	if (s_ConversionCount == MAX_CONVERSIONS)
+		return -1;
+	s_Conversions[s_ConversionCount] = conversion;
+	return (int) s_ConversionCount++;
 }
 } // namespace
 
-bool JPConversionCache::lookup(PyTypeObject* key, JPConversion*& conversion, JPMatch::Type& type) const
+bool JPConversionCache::lookup(PyTypeObject* key, uint32_t tag, JPConversion*& conversion, JPMatch::Type& type) const
 {
-	Entry entry = m_Slots[slot(key)].load(std::memory_order_relaxed);
-	if (entry.key != key)
+	Entry entry = m_Slots[slot(key)].load(std::memory_order_acquire);
+	if (entry.key != key || (uint32_t) (entry.packed >> TAG_SHIFT) != tag)
 		return false;
-	conversion = unpackConversion(entry.packed);
-	type = unpackType(entry.packed);
+	conversion = s_Conversions[(entry.packed >> INDEX_SHIFT) & INDEX_MASK];
+	type = static_cast<JPMatch::Type>(entry.packed & TYPE_MASK);
 	return true;
 }
 
-void JPConversionCache::store(PyTypeObject* key, JPConversion* conversion, JPMatch::Type type)
+void JPConversionCache::store(PyTypeObject* key, uint32_t tag, JPConversion* conversion, JPMatch::Type type)
 {
+	int index = conversionIndex(conversion);
+	if (index < 0)
+		return;
 	Entry entry;
 	entry.key = key;
-	entry.packed = pack(conversion, type);
-	m_Slots[slot(key)].store(entry, std::memory_order_relaxed);
+	entry.packed = ((uint64_t) tag << TAG_SHIFT)
+			| ((uint64_t) index << INDEX_SHIFT)
+			| ((uint64_t) type & TYPE_MASK);
+	m_Slots[slot(key)].store(entry, std::memory_order_release);
 }
 
 void JPConversionCache::clear()

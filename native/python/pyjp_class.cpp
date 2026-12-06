@@ -734,9 +734,14 @@ int PyJPClass_init(PyObject *self, PyObject *args, PyObject *kwargs)
 static void PyJPClass_dealloc(PyJPClass *self)
 {
 	JP_PY_TRY("PyJPClass_dealloc");
-	PyObject_GC_UnTrack(self);
-	PyJPClass_clear(self);
-	Py_TYPE(self)->tp_free(self);
+	// Our own field; type_dealloc frees the rest of the type (its bases,
+	// names and place among its bases' subclasses).  The type's reference
+	// to this metaclass, a heap type, is ours to drop, as subtype_dealloc
+	// does for a metaclass written in Python.
+	PyTypeObject *meta = Py_TYPE(self);
+	Py_CLEAR(self->m_Doc);
+	PyType_Type.tp_dealloc((PyObject*) self);
+	Py_DECREF(meta);
 	JP_PY_CATCH_NONE(); // GCOVR_EXCL_LINE
 }
 
@@ -1589,7 +1594,6 @@ static PyType_Spec unboundSafeGetSetSpec = {
 	unboundSafeGetSetSlots
 };
 
-static PyTypeObject *PyJPUnboundSafeGetSet_Type = nullptr;
 
 /**
  * Create a data descriptor equivalent to a single PyGetSetDef entry, except
@@ -1605,13 +1609,13 @@ static PyTypeObject *PyJPUnboundSafeGetSet_Type = nullptr;
  */
 PyObject* PyJP_NewUnboundSafeGetSet(PyTypeObject *owner, getter get, setter set)
 {
-	if (PyJPUnboundSafeGetSet_Type == nullptr)
-	{
-		PyJPUnboundSafeGetSet_Type = (PyTypeObject*) PyType_FromSpec(&unboundSafeGetSetSpec);
-		JP_PY_CHECK();
-	}
+	// A type of its own for each descriptor (two per interpreter), held by
+	// the descriptor: a process-wide one would be shared by interpreters
+	// with their own GIL.
+	JPPyObject type = JPPyObject::call(PyType_FromSpec(&unboundSafeGetSetSpec));
+	auto *descrType = (PyTypeObject*) type.get();
 	PyJPUnboundSafeGetSet *descr = (PyJPUnboundSafeGetSet*)
-			PyJPUnboundSafeGetSet_Type->tp_alloc(PyJPUnboundSafeGetSet_Type, 0);
+			descrType->tp_alloc(descrType, 0);
 	JP_PY_CHECK();
 	descr->get = get;
 	descr->set = set;

@@ -402,7 +402,16 @@ public:
     // Used when Python is shutting down and we can't safely call Python APIs
     void cancel();
 
+    // False when the interpreter is shutting down and this thread is not
+    // the one in it: the GIL was not taken, so the caller must not use the
+    // Python C API.
+    bool acquired() const
+    {
+        return m_Acquired;
+    }
+
 private:
+    bool m_Acquired = true;
 #if PY_VERSION_HEX<0x030c0000
 	long m_NewState;
 #else

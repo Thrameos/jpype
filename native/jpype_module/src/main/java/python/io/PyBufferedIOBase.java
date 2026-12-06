@@ -84,14 +84,16 @@ public interface PyBufferedIOBase extends PyIOBase
   /**
    * Wraps this stream as a standard {@link java.io.InputStream}.
    *
-   * @param closeStream whether closing the view closes this stream. Without
-   * it the view stops reading when closed and this stream stays open, as for
-   * a stream Python passed to Java.
+   * @param closeStream whether the view owns this stream, as
+   * {@link #asInputStream()} does.  Without it the view is for a stream the
+   * caller goes on using, as when Python passes a stream to Java: it reads
+   * no more than asked for, so the stream's position stays where Java
+   * stopped, and closing the view leaves this stream open.
    * @return an {@code InputStream} view of this stream.
    */
   default InputStream asInputStream(boolean closeStream)
   {
-    return new PyIOInputStream(this, PyIOInputStream.DEFAULT_BUFFER_SIZE, closeStream);
+    return new PyIOInputStream(this, closeStream ? PyIOInputStream.DEFAULT_BUFFER_SIZE : 0, closeStream);
   }
 
   /**
@@ -113,15 +115,17 @@ public interface PyBufferedIOBase extends PyIOBase
   /**
    * Wraps this stream as a standard {@link java.io.OutputStream}.
    *
-   * @param closeStream whether closing the view closes this stream. Without
-   * it closing the view flushes this stream and leaves it open, as for a
-   * stream Python passed to Java (a ZipOutputStream over a BytesIO must not
-   * close the BytesIO holding the archive).
+   * @param closeStream whether the view owns this stream, as
+   * {@link #asOutputStream()} does.  Without it the view is for a stream the
+   * caller goes on using, as when Python passes a stream to Java: each write
+   * reaches this stream at once, as Java code may not flush it, and closing
+   * the view flushes this stream and leaves it open (a ZipOutputStream over
+   * a BytesIO must not close the BytesIO holding the archive).
    * @return an {@code OutputStream} view of this stream.
    */
   default OutputStream asOutputStream(boolean closeStream)
   {
-    return new PyIOOutputStream(this, PyIOOutputStream.DEFAULT_BUFFER_SIZE, closeStream);
+    return new PyIOOutputStream(this, closeStream ? PyIOOutputStream.DEFAULT_BUFFER_SIZE : 0, closeStream);
   }
 
 }

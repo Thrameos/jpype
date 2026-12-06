@@ -1104,6 +1104,12 @@ static PyObject* module_pyobject(PyObject *module, PyObject *args_in)
 	// so returning nullptr here is perfectly safe.
 	if (!PyArg_ParseTuple(args_in, "OO", &target_type, &object_to_cast))
 		return nullptr;
+	if (!PyType_Check(target_type))
+	{
+		PyErr_Format(PyExc_TypeError, "pyobject() target must be a Java interface, not '%s'",
+				Py_TYPE(target_type)->tp_name);
+		return nullptr;
+	}
 
 	// Execute the core bridge casting routine
 	PyObject* result = PyJP_pyobject(st, (PyTypeObject*) target_type, object_to_cast);
@@ -1395,9 +1401,10 @@ static PyMethodDef moduleMethods[] = {
 	{"bootstrap", (PyCFunction) PyJPModule_bootstrap, METH_NOARGS, ""},
 #else
 	{"startup", (PyCFunction) PyJPModule_startup, METH_VARARGS, ""},
-	{"ready", (PyCFunction) PyJPModule_ready, METH_NOARGS, "Signal bootstrap completion" },
 	{"shutdown", (PyCFunction) PyJPModule_shutdown, METH_VARARGS, ""},
 #endif
+	// _jbridge.initialize() calls it on every platform.
+	{"ready", (PyCFunction) PyJPModule_ready, METH_NOARGS, "Signal bootstrap completion" },
 	{"_getClass", (PyCFunction) PyJPModule_getClass, METH_O, ""},
 	{"_hasClass", (PyCFunction) PyJPModule_hasClass, METH_O, ""},
 	{"_reflectMethod", (PyCFunction) PyJPModule_reflectMethod, METH_O, ""},

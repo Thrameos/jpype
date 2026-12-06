@@ -46,15 +46,15 @@ class JPConversion;
  *    or an internal library lock is an implementation detail that doesn't
  *    affect correctness -- either way, this is a short, contended-rarely
  *    critical section, cheap relative to what it replaces.
- *  - JPMatch::Type only needs 3 bits (0-4); JPConversion* singletons are
- *    static objects allocated with normal alignment (>= 8 bytes), leaving
- *    at least 3 always-zero low bits free to hold it, so {conversion, type}
- *    packs into a single pointer-sized word instead of needing a third
- *    field.
- *  - memory_order_relaxed is sufficient: the only data a slot needs to
- *    "publish" is other pointers to static, already-fully-constructed
- *    JPConversion singletons -- there is nothing else those pointers guard
- *    that a reader needs synchronized visibility into.
+ *  - A type's result holds only while the type is unchanged, and the
+ *    type's address can be reused by another type once it is freed, so the
+ *    key is checked together with the type's version tag (tp_version_tag,
+ *    which CPython changes on every modification and never gives two
+ *    types).  The second word packs {version tag (32 bits), conversion
+ *    index (8 bits), JPMatch::Type (3 bits)}; conversions are numbered in a
+ *    small append-only table as they are first stored.
+ *  - Slots are stored with release and loaded with acquire, so a reader
+ *    that sees a slot also sees the conversion table entry it names.
  */
 class JPConversionCache
 {
@@ -72,12 +72,12 @@ public:
 	/**
 	 * Look up key. On a hit, fills conversion/type and returns true.
 	 */
-	bool lookup(PyTypeObject* key, JPConversion*& conversion, JPMatch::Type& type) const;
+	bool lookup(PyTypeObject* key, uint32_t tag, JPConversion*& conversion, JPMatch::Type& type) const;
 
 	/**
 	 * Store (overwriting whatever was in that slot, if anything).
 	 */
-	void store(PyTypeObject* key, JPConversion* conversion, JPMatch::Type type);
+	void store(PyTypeObject* key, uint32_t tag, JPConversion* conversion, JPMatch::Type type);
 
 	/** Evict everything (e.g. on JPClassHints::s_Generation change). */
 	void clear();
@@ -86,7 +86,7 @@ private:
 	struct Entry
 	{
 		PyTypeObject* key;
-		uintptr_t packed;
+		uint64_t packed;
 	} ;
 	static_assert(sizeof(Entry) == 16, "JPConversionCache::Entry must be exactly 128 bits");
 	static_assert(std::is_trivially_copyable<Entry>::value, "JPConversionCache::Entry must be trivially copyable for std::atomic<Entry>");

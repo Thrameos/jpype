@@ -63,6 +63,20 @@ public class NativeContext
   public static final String VERSION = "1.8.2.dev0";
   private PyBuiltIn builtin;
   private long contextAddress;
+  // Read once, while the context is alive: see checkNotInCall.
+  private final long interpreterAddress;
+
+  private static long interpreterOf(long nativeContext)
+  {
+    try
+    {
+      return NativeLauncherControl.interpreterAddress(nativeContext);
+    } catch (UnsatisfiedLinkError ex)
+    {
+      // A build without the launcher natives (Android) has no close().
+      return 0;
+    }
+  }
 
   /**
    * Registry for SPI-provided "mini-backends" (e.g. {@code python.io.IO}),
@@ -104,6 +118,7 @@ public class NativeContext
   private NativeContext(long nativeContext, DynamicClassLoader loader)
   {
     this.contextAddress = nativeContext;
+    this.interpreterAddress = interpreterOf(nativeContext);
     this.globalPool = new GlobalPool(nativeContext);
     this.classLoader = DynamicClassLoader.install(loader);
 
@@ -297,7 +312,23 @@ public class NativeContext
    */
   public void releaseNativeClasses()
   {
+    released = true;
     typeManager.shutdown();
+  }
+
+  // Set once the native classes are handed back: ending the interpreter
+  // next frees its native proxies, which Java objects may outlive.
+  private volatile boolean released;
+
+  /**
+   * Tells whether this context's native objects may still be used.
+   *
+   * @return false once the interpreter is being ended or the JVM is
+   * shutting down.
+   */
+  public boolean isNativeAlive()
+  {
+    return !released && !isShutdown();
   }
 
   /**
@@ -635,7 +666,8 @@ public class NativeContext
    */
   public void checkNotInCall()
   {
-    if (callDepth.get()[0] != 0 || NativeLauncherControl.isRunningPython(contextAddress))
+    // Not the context: a close on another thread may already have freed it.
+    if (callDepth.get()[0] != 0 || NativeLauncherControl.isRunningPython(interpreterAddress))
       throw new IllegalStateException("Python interpreter cannot be closed from a call running in it");
   }
 

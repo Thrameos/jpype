@@ -185,7 +185,11 @@ public class PyMappingKeySet<K extends PyObject, V extends PyObject> extends Abs
   @Override
   public boolean remove(Object o)
   {
-    return map.remove(o) != null;
+    // The removed value may be None, which comes back as null.
+    if (!map.containsKey(o))
+      return false;
+    map.remove(o);
+    return true;
   }
 
   /**

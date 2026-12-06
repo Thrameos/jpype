@@ -75,9 +75,9 @@ public:
 		{
 			// https://docs.oracle.com/javase/specs/jls/se7/html/jls-5.html#jls-5.1.2
 			auto *prim = dynamic_cast<JPPrimitiveType*>( cls2);
+			// char to short is a narrowing (JLS 5.1.3), not a widening.
 			switch (prim->getTypeCode())
 			{
-				case 'C':
 				case 'B':
 					match.conversion = &shortWidenConversion;
 					return match.type = JPMatch::_implicit;
@@ -95,7 +95,6 @@ public:
 		JPContext *context = frame.getContext();
 		PyList_Append(info.exact, (PyObject*) context->_short->getHost());
 		PyList_Append(info.implicit, (PyObject*) context->_byte->getHost());
-		PyList_Append(info.implicit, (PyObject*) context->_char->getHost());
 		unboxConversion->getInfo(frame, cls, info);
 	}
 

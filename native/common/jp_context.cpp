@@ -401,10 +401,10 @@ void JPContext::startJVM(const string& vmPath, const StringVector& args,
 	snapshotSignals(preJVMSignalSnapshot);
 	preJVMSignalsSaved = true;
 #endif
+	jint rc = JNI_ERR;
 	try
 	{
-		CreateJVM_Method(&m_JavaVM, (void**) &env, (void*) jniArgs);
-		_JavaVM = m_JavaVM;
+		rc = CreateJVM_Method(&m_JavaVM, (void**) &env, (void*) jniArgs);
 	} catch (...)
 	{
 		JP_TRACE("Exception in CreateJVM?");
@@ -412,11 +412,16 @@ void JPContext::startJVM(const string& vmPath, const StringVector& args,
 	JP_TRACE("JVM created");
 	free(jniArgs);
 
-	if (m_JavaVM == nullptr)
+	// A failed call leaves m_JavaVM as it was, which after an earlier
+	// start that failed part way is a JVM this process can't start again.
+	if (rc == JNI_EEXIST)
+		JP_RAISE(PyExc_RuntimeError, "Unable to start JVM: a JVM was already created in this process");
+	if (rc != JNI_OK || m_JavaVM == nullptr || env == nullptr)
 	{
 		JP_TRACE("Unable to start");
 		JP_RAISE(PyExc_RuntimeError, "Unable to start JVM");
 	}
+	_JavaVM = m_JavaVM;
 
 	// Mark running for assert
 
@@ -1433,6 +1438,8 @@ extern "C" JNIEXPORT void JNICALL Java_org_jpype_internal_Signal_interruptPy
 	// Python's handler is still the default (always true for SIGTERM in a
 	// script).
 	JPPyCallAcquire callback(context->modulestate);
+	if (!callback.acquired())
+		return;
 #if PY_MINOR_VERSION<10
 	PyErr_SetInterrupt();
 #else

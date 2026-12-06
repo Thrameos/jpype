@@ -46,6 +46,7 @@ final class PyIOReader extends Reader
   private final int bufferSize;
   private String pending = "";
   private int pos;
+  private boolean closed;
 
   PyIOReader(PyTextIOBase stream)
   {
@@ -62,6 +63,8 @@ final class PyIOReader extends Reader
   public int read(char[] cbuf, int off, int len) throws IOException
   {
     Objects.checkFromIndexSize(off, len, cbuf.length);
+    if (closed)
+      throw new IOException("Stream closed");
     if (len == 0)
       return 0;
     if (pos >= pending.length())
@@ -88,6 +91,11 @@ final class PyIOReader extends Reader
   @Override
   public void close() throws IOException
   {
+    if (closed)
+      return;
+    closed = true;
+    pending = "";
+    pos = 0;
     try
     {
       stream.close();

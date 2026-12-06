@@ -350,7 +350,10 @@ public class PackageManager
    * @throws FileSystemNotFoundException If the file system for the URI cannot
    * be found.
    */
-  static Path getPath(URI uri)
+  // The jar file systems in fs are shared by every interpreter and closed
+  // when evicted, so getPath and every use of the Path it returns hold the
+  // PackageManager class lock.
+  static synchronized Path getPath(URI uri)
   {
     try
     {
@@ -627,7 +630,7 @@ public class PackageManager
    * @param name is the name of the package to search for.
    * @return true if the name corresponds to a Java package.
    */
-  private static boolean isJarPackage(String name)
+  private static synchronized boolean isJarPackage(String name)
   {
     ClassLoader cl = classloader;
     try
@@ -652,7 +655,7 @@ public class PackageManager
    * @param out is the map to store the result in.
    * @param packageName is the name of the package
    */
-  private static void getJarContents(Map<String, URI> out, String packageName)
+  private static synchronized void getJarContents(Map<String, URI> out, String packageName)
   {
     ClassLoader cl = classloader;
     try

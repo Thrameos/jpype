@@ -265,7 +265,11 @@ static PyObject* newFloatFixed(PyTypeObject* type, double value)
 static bool isNull(PyObject *self)
 {
 	JPClass *cls = PyJPValue_getJPClass(self);
-	if (cls == nullptr || cls->isPrimitive())
+	if (cls == nullptr)
+		return false;
+	// shutdownJVM() frees the JPClass; str/repr reach here without a frame.
+	_ASSERT_JVM_RUNNING(PyJPObject_getContext(self));
+	if (cls->isPrimitive())
 		return false;
 	// Reconstructing families (Long/Boolean, see longJValue) never carry a
 	// jvalue that could be null -- tp_jvalue always boxes a live value.

@@ -62,7 +62,18 @@ static Py_UCS4 ord(PyObject *c)
 	return (Py_UCS4) - 1;
 }
 
-// cls overload lets callers that already looked up PyJPValue_getJPClass(self)
+// The class of a Java char value, or nullptr for any other object.
+// shutdownJVM() frees the JPClass, so every slot reaches it through here
+// and raises JVMNotRunning after shutdown instead of using it.
+static JPClass *charClass(PyObject *obj)
+{
+	JPClass *cls = PyJPValue_getJPClass(obj);
+	if (cls != nullptr)
+		_ASSERT_JVM_RUNNING(PyJPObject_getContext(obj));
+	return cls;
+}
+
+// cls overload lets callers that already looked up charClass(self)
 // (has0/has1 checks, str/repr's own required-slot check, ...) skip repeating
 // that lookup.
 static int isNullClass(PyObject *self, JPClass *cls)
@@ -81,7 +92,7 @@ static int isNullClass(PyObject *self, JPClass *cls)
 
 static int isNull(PyObject *self)
 {
-	return isNullClass(self, PyJPValue_getJPClass(self));
+	return isNullClass(self, charClass(self));
 }
 
 static PyObject* notSupported()
@@ -100,7 +111,7 @@ static int assertNotNullClass(PyObject *self, JPClass *cls)
 
 static int assertNotNull(PyObject *self)
 {
-	return assertNotNullClass(self, PyJPValue_getJPClass(self));
+	return assertNotNullClass(self, charClass(self));
 }
 
 PyObject *PyJPChar_Create(PyTypeObject *type, Py_UCS2 p)
@@ -227,7 +238,7 @@ static Py_UCS2 fromJPChar(PyJPChar *self)
 // so it costs a pointer compare, not a JNI round trip.
 static jvalue charJValue(JPJavaFrame& frame, PyObject* self)
 {
-	JPClass *cls = PyJPValue_getJPClass(self);
+	JPClass *cls = charClass(self);
 	jvalue prim{};
 	prim.c = fromJPChar((PyJPChar*) self);
 	if (cls == nullptr || cls->isPrimitive())
@@ -325,7 +336,7 @@ static PyObject * PyJPChar_new(PyTypeObject *type, PyObject *pyargs, PyObject * 
 static PyObject *PyJPChar_str(PyJPChar *self)
 {
 	JP_PY_TRY("PyJPChar_str");
-	JPClass *cls = PyJPValue_getJPClass((PyObject*) self);
+	JPClass *cls = charClass((PyObject*) self);
 	if (cls == nullptr)
 	{  // GCOVR_EXCL_START
 		// A slot is required
@@ -341,7 +352,7 @@ static PyObject *PyJPChar_str(PyJPChar *self)
 static PyObject *PyJPChar_repr(PyJPChar *self)
 {
 	JP_PY_TRY("PyJPChar_repr");
-	JPClass *cls = PyJPValue_getJPClass((PyObject*) self);
+	JPClass *cls = charClass((PyObject*) self);
 	if (cls == nullptr)
 	{  // GCOVR_EXCL_START
 		// A slot is required
@@ -401,7 +412,7 @@ static JPClass *charOperandClass(PyObject *obj)
 {
 	// Decided by the operand's Java class rather than a Python type object,
 	// since each interpreter has its own JChar type.
-	JPClass *cls = PyJPValue_getJPClass(obj);
+	JPClass *cls = charClass(obj);
 	if (cls == nullptr)
 		return nullptr;
 	JPContext *context = cls->getContext();
@@ -415,7 +426,7 @@ static JPClass *charOperandClass(PyObject *obj)
 // singleton as 0.  Plain Python operands have no Java class and pass.
 static int assertOperandNotNull(PyObject *obj)
 {
-	JPClass *cls = PyJPValue_getJPClass(obj);
+	JPClass *cls = charClass(obj);
 	if (cls == nullptr)
 		return 0;
 	return assertNotNullClass(obj, cls);
@@ -596,7 +607,7 @@ static PyObject *PyJPChar_inv(PyJPChar *self)
 static PyObject *PyJPJChar_compare(PyObject *self, PyObject *other, int op)
 {
 	JP_PY_TRY("PyJPJChar_compare");
-	bool has1 = PyJPValue_getJPClass(other) != nullptr;
+	bool has1 = charClass(other) != nullptr;
 	if (isNull(self))
 	{
 		if (has1 && isNull(other))

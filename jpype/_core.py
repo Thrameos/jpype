@@ -771,7 +771,16 @@ class _LazyCache(weakref.WeakKeyDictionary):
                 # them already taken from the pending list but not yet made.
                 with _lazy_lock:
                     pending = _jpype._lazy_pending
-                    for modname in {c.__module__ for c in type_.__mro__} & pending.keys():
+                    # A class's package counts too: on Python 3.13 the
+                    # pathlib classes live in pathlib._local but are
+                    # registered under pathlib.
+                    modnames = set()
+                    for c in type_.__mro__:
+                        m = getattr(c, "__module__", None) or ""
+                        while m:
+                            modnames.add(m)
+                            m = m.rpartition(".")[0]
+                    for modname in modnames & pending.keys():
                         # The module is loaded, since one of its classes
                         # exists; it is taken from sys.modules rather than
                         # imported, which could wait on another thread

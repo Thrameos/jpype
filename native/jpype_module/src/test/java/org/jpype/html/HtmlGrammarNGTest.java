@@ -230,4 +230,20 @@ public class HtmlGrammarNGTest
     assertEquals(attrs.get(2).getValue(), "sq");
   }
   //</editor-fold>
+
+  @Test
+  public void testMultiByteCharacterAcrossBufferBoundary()
+  {
+    // The parser reads in 1024-byte buffers; a character split between two
+    // of them must still decode.
+    for (int pad = 1010; pad < 1030; ++pad)
+    {
+      StringBuilder text = new StringBuilder();
+      for (int i = 0; i < pad; ++i)
+        text.append('a');
+      text.append("\u00e9\u20ac\ud83d\ude00end");
+      Document doc = Html.newParser().parse("<wrap>" + text + "</wrap>");
+      assertEquals(doc.getFirstChild().getTextContent(), text.toString(), "pad " + pad);
+    }
+  }
 }

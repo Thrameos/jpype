@@ -135,6 +135,20 @@ public class PyTupleNGTest extends PyTestHarness
   }
 
   @Test(expectedExceptions = UnsupportedOperationException.class)
+  public void testRemoveAtIndexThrowsException()
+  {
+    PyTuple tuple = context.tuple("a", "b");
+    tuple.remove(0);
+  }
+
+  @Test(expectedExceptions = UnsupportedOperationException.class)
+  public void testSetThrowsException()
+  {
+    PyTuple tuple = context.tuple("a", "b");
+    tuple.set(0, context.str("c"));
+  }
+
+  @Test(expectedExceptions = UnsupportedOperationException.class)
   public void testClearThrowsException()
   {
     PyTuple tuple = context.tuple("a", "b");

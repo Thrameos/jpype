@@ -15,7 +15,8 @@ METHODS = {
     ".minute": lambda x: x.minute,
     ".second": lambda x: x.second,
     ".microsecond": lambda x: x.microsecond,
-    ".isAware": lambda x: x.tzinfo is not None,
+    # Aware as Python defines it: an offset, not just a tzinfo.
+    ".isAware": lambda x: x.utcoffset() is not None,
     ".utcOffsetMicroseconds": _utc_offset_microseconds,
     ".timestamp": lambda x: x.timestamp(),
 }

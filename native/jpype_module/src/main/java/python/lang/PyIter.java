@@ -122,7 +122,7 @@ public interface PyIter<T> extends PyObject
   default T next()
   {
     PyBuiltIn builtin = builtin();
-    PyObject out = builtin.backend.next(this, MainInterpreter.stop);
+    PyObject out = builtin.backend.next(this, builtin.stop());
     if (PyIterator.isStop(builtin, out))
       throw new NoSuchElementException();
     return (T) out;

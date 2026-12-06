@@ -135,18 +135,22 @@ public class Package
       // Skip null entries
       if (uri == null)
         continue;
-      Path p = PackageManager.getPath(uri);
+      // Held while the Path is used: see PackageManager.getPath.
+      synchronized (PackageManager.class)
+      {
+        Path p = PackageManager.getPath(uri);
 
-      // Add directories (packages)
-      if (Files.isDirectory(p))
-      {
-        out.add(key);
-      } // Add public classes
-      else if (uri.toString().endsWith(".class"))
-      {
-        if (isPublic(p))
+        // Add directories (packages)
+        if (Files.isDirectory(p))
         {
           out.add(key);
+        } // Add public classes
+        else if (uri.toString().endsWith(".class"))
+        {
+          if (isPublic(p))
+          {
+            out.add(key);
+          }
         }
       }
     }

@@ -181,6 +181,32 @@ public class JPypeScriptEngineNGTest extends PyTestHarness
   }
 
   @Test
+  public void testGlobalScopeIsNotCopiedIntoEngineScope() throws Exception
+  {
+    // A name only the global scope supplies stays there, so a later change
+    // to it is seen.
+    ScriptEngine engine = engine();
+    Bindings globalScope = engine.createBindings();
+    globalScope.put("global_only_var", "one");
+    engine.getContext().setBindings(globalScope, ScriptContext.GLOBAL_SCOPE);
+    try
+    {
+      assertEquals(engine.eval("global_only_var").toString(), "one");
+      assertEquals(engine.get("global_only_var"), null);
+      globalScope.put("global_only_var", "two");
+      assertEquals(engine.eval("global_only_var").toString(), "two");
+
+      // Assigned by the script: the engine scope's own.
+      engine.eval("global_only_var = 'three'");
+      assertEquals(engine.get("global_only_var").toString(), "three");
+    } finally
+    {
+      engine.getContext().setBindings(engine.createBindings(), ScriptContext.GLOBAL_SCOPE);
+      engine.getBindings(ScriptContext.ENGINE_SCOPE).remove("global_only_var");
+    }
+  }
+
+  @Test
   public void testToNativeUnwrapsJavaObjectRoundTrip() throws Exception
   {
     java.util.ArrayList<String> javaObj = new java.util.ArrayList<>();

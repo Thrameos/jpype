@@ -16,6 +16,7 @@
 #ifndef _JPMETHOD_H_
 #define _JPMETHOD_H_
 #include <atomic>
+#include <mutex>
 #include "jp_modifier.h"
 class JPMethod;
 
@@ -123,6 +124,10 @@ private:
 	std::atomic<jmethodID>   m_MethodID{nullptr};
 	JPClass*				 m_ReturnType{};
 	JPClassList			  m_ParameterTypes;
+	// Set once both lists above are filled.  Filling releases the GIL and
+	// calls Java, so several threads can fill at once; the first one wins.
+	std::atomic<bool>		m_TypesReady{false};
+	std::mutex			   m_TypesLock;
 	JPMethodList			 m_MoreSpecificOverloads;
 	jint					 m_Modifiers{};
 } ;

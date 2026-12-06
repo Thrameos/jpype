@@ -91,6 +91,14 @@ template <class T> void convert(JPJavaFrame& frame, jlongArray array, vector<T>&
 extern "C"
 {
 
+// The interpreter is shutting down and this thread may not enter it.
+static void throwShuttingDown(JNIEnv *env)
+{
+	jclass ise = env->FindClass("java/lang/IllegalStateException");
+	if (ise != nullptr)
+		env->ThrowNew(ise, "Python interpreter is shutting down");
+}
+
 JNIEXPORT void JNICALL Java_org_jpype_manager_TypeFactoryNative_newWrapper(
 		JNIEnv *env, jobject self,
 		jlong ctx,
@@ -99,6 +107,8 @@ JNIEXPORT void JNICALL Java_org_jpype_manager_TypeFactoryNative_newWrapper(
 	auto *context = (JPContext*) ctx;
 	JPJavaFrame frame = JPJavaFrame::external(env, context);
 	JPPyCallAcquire callback(context->modulestate);
+	if (!callback.acquired())
+		return throwShuttingDown(env);
 
 	JP_JAVA_TRY("JPTypeFactory_newWrapper");
 	auto* cls = (JPClass*) jcls;
@@ -115,6 +125,9 @@ JNIEXPORT void JNICALL Java_org_jpype_manager_TypeFactoryNative_destroy(
 	auto *context = (JPContext*) ctx;
 	JPJavaFrame frame = JPJavaFrame::external(env, context);
 	JPPyCallAcquire callback(context->modulestate);
+	// Freed with the context instead.
+	if (!callback.acquired())
+		return;
 
 	JP_JAVA_TRY("JPTypeFactory_destroy");
 	JPPrimitiveArrayAccessor<jlongArray, jlong*> accessor(frame, resources,
@@ -161,6 +174,11 @@ JNIEXPORT jlong JNICALL Java_org_jpype_manager_TypeFactoryNative_defineArrayClas
 	auto *context = (JPContext*) ctx;
 	JPJavaFrame frame = JPJavaFrame::external(env, context);
 	JPPyCallAcquire callback(context->modulestate);
+	if (!callback.acquired())
+	{
+		throwShuttingDown(env);
+		return 0;
+	}
 
 	JP_JAVA_TRY("JPTypeFactory_defineArrayClass");
 	string cname = frame.toStringUTF8(name);
@@ -192,6 +210,11 @@ JNIEXPORT jlong JNICALL Java_org_jpype_manager_TypeFactoryNative_defineObjectCla
 	string className = frame.toStringUTF8(name);
 
 	JPPyCallAcquire callback(context->modulestate);
+	if (!callback.acquired())
+	{
+		throwShuttingDown(env);
+		return 0;
+	}
 
 	JP_JAVA_TRY("JPTypeFactory_defineObjectClass");
 	JP_TRACE(className);

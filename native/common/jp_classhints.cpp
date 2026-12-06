@@ -2182,7 +2182,8 @@ public:
 		// Before ready() the probe has nothing to match against.
 		if (match.st->abc_sequence == nullptr)
 			return match.type = JPMatch::_none;
-		JPPyObject probe_result = JPPyObject::accept(PyJP_probe(match.st, Py_TYPE(match.object)));
+		// call(), not accept(): a failed probe must keep its error.
+		JPPyObject probe_result = JPPyObject::call(PyJP_probe(match.st, Py_TYPE(match.object)));
 		if (!probe_result.isValid())
 			JP_RAISE_PYTHON();
 
@@ -2230,7 +2231,8 @@ public:
 	{
 		jvalue v;
 		v.l = 0;
-		JPPyObject probe_result = JPPyObject::accept(PyJP_probe(match.st, Py_TYPE(match.object)));
+		// call(), not accept(): a failed probe must keep its error.
+		JPPyObject probe_result = JPPyObject::call(PyJP_probe(match.st, Py_TYPE(match.object)));
 		if (!probe_result.isValid())
 			JP_RAISE_PYTHON();
 		JPPyObject jcls = JPPyObject::use(PyTuple_GetItem(probe_result.get(), 0));

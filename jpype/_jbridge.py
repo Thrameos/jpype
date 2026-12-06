@@ -186,17 +186,31 @@ def initialize():
         _check_index(x, i)
         return x[i]
 
+    # Java expects UnsupportedOperationException from a List that cannot
+    # change; Python raises TypeError.  Not MutableSequence: a writable
+    # memoryview can set items but is not one.
+    def _settable_seq(x):
+        if not hasattr(type(x), "__setitem__") or (isinstance(x, memoryview) and x.readonly):
+            raise _UnsupportedOperation("%s is immutable" % type(x).__name__)
+
+    def _deletable_seq(x):
+        if not hasattr(type(x), "__delitem__"):
+            raise _UnsupportedOperation("%s cannot remove items" % type(x).__name__)
+
     def _seq_set(x, i, v):
+        _settable_seq(x)
         _check_index(x, i)
         out = x[i]
         x[i] = v
         return out
 
     def _seq_del(x, i):
+        _deletable_seq(x)
         _check_index(x, i)
         del x[i]
 
     def _seq_remove(x, i):
+        _deletable_seq(x)
         _check_index(x, i)
         out = x[i]
         del x[i]
@@ -276,28 +290,30 @@ def initialize():
         return removed
 
     def _mapping_remove_all_values(obj, collection):
-        targets = set(collection)
-        to_remove = [k for k, v in obj.items() if v in targets]
+        targets = _membership(collection)
+        to_remove = [k for k, v in obj.items() if targets(v)]
         for k in to_remove:
             del obj[k]
         return bool(to_remove)
 
     def _mapping_remove_value(obj, value):
-        to_remove = [k for k, v in obj.items() if v == value]
-        for k in to_remove:
-            del obj[k]
-        return bool(to_remove)
+        # Collection.remove takes out one entry, not every one equal.
+        for k, v in obj.items():
+            if v == value:
+                del obj[k]
+                return True
+        return False
 
     def _mapping_retain_all_keys(obj, collection):
-        keep = set(collection)
-        to_remove = [k for k in list(obj.keys()) if k not in keep]
+        keep = _membership(collection)
+        to_remove = [k for k in list(obj.keys()) if not keep(k)]
         for k in to_remove:
             del obj[k]
         return bool(to_remove)
 
     def _mapping_retain_all_values(obj, collection):
-        keep = set(collection)
-        to_remove = [k for k, v in obj.items() if v not in keep]
+        keep = _membership(collection)
+        to_remove = [k for k, v in obj.items() if not keep(v)]
         for k in to_remove:
             del obj[k]
         return bool(to_remove)
@@ -526,7 +542,8 @@ def initialize():
 
     _PyTypeMethods: MutableMapping[str, Callable] = {
         ".getName": _attr("__name__"),
-        ".mro": type.mro,
+        # PyType.mro() returns a tuple; type.mro() gives a list.
+        ".mro": lambda t: tuple(type.mro(t)),
         ".getBase": lambda x: getattr(x, "__base__", ()),
         ".getBases": lambda x: getattr(x, "__bases__", None),
         ".isSubclassOf": lambda x,t: issubclass(x,t),
@@ -848,6 +865,12 @@ def initialize():
         try:
             return x.index(v)
         except ValueError:
+            return -1
+        except AttributeError:
+            # memoryview has no index() before Python 3.14.
+            for i, e in enumerate(x):
+                if e == v:
+                    return i
             return -1
 
     _PyCollectionMethods: MutableMapping[str, Callable] = {}

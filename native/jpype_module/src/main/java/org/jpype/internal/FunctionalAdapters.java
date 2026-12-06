@@ -135,7 +135,10 @@ public class FunctionalAdapters
     @Override
     public V setValue(V newValue)
     {
-      return setter.apply(key, newValue);
+      setter.apply(key, newValue);
+      V old = value;
+      value = newValue;
+      return old;
     }
 
     // Map.Entry's contract, so entries of a Python mapping compare and hash

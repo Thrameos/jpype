@@ -61,7 +61,8 @@ public class DynamicClassLoader extends URLClassLoader
     return INSTANCE;
   }
 
-  HashMap<String, ArrayList<URL>> map = new HashMap<>();
+  // Shared by every interpreter, each of which scans the class path into it.
+  final java.util.Map<String, java.util.List<URL>> map = new java.util.concurrent.ConcurrentHashMap<>();
   int code = 0;
 
   public DynamicClassLoader(ClassLoader parent)
@@ -245,8 +246,9 @@ public class DynamicClassLoader extends URLClassLoader
     // Both with and without / should generate the same result
     if (name.endsWith("/"))
       name = name.substring(0, name.length() - 1);
-    if (map.containsKey(name))
-      return map.get(name).get(0);
+    java.util.List<URL> urls = map.get(name);
+    if (urls != null && !urls.isEmpty())
+      return urls.get(0);
 
     // We have some resource which must be sourced to a particular class loader
     if (name.startsWith("org/jpype/"))
@@ -262,8 +264,9 @@ public class DynamicClassLoader extends URLClassLoader
     // Both with and without / should generate the same result
     if (name.endsWith("/"))
       name = name.substring(0, name.length() - 1);
-    if (map.containsKey(name))
-      out.addAll(map.get(name));
+    java.util.List<URL> urls = map.get(name);
+    if (urls != null)
+      out.addAll(urls);
     return Collections.enumeration(out);
   }
 
@@ -278,9 +281,18 @@ public class DynamicClassLoader extends URLClassLoader
    */
   public void addResource(String name, URL url)
   {
-    if (!this.map.containsKey(name))
-      this.map.put(name, new ArrayList<>());
-    this.map.get(name).add(url);
+    java.util.List<URL> urls = map.computeIfAbsent(name, k -> new java.util.concurrent.CopyOnWriteArrayList<>());
+    // Compared as text: URL.equals may resolve host names.
+    String form = url.toExternalForm();
+    synchronized (urls)
+    {
+      for (URL u : urls)
+      {
+        if (u.toExternalForm().equals(form))
+          return;
+      }
+      urls.add(url);
+    }
   }
 
   @Override

@@ -90,15 +90,27 @@ public interface PyCallable extends PyObject
 
   /**
    * Invokes the callable Python object with the specified arguments as a Java
-   * array.
+   * array.  A {@link PyKwArgs} as the last argument supplies keyword
+   * arguments.
    *
-   * @param args the positional arguments as a Java array
+   * @param args the arguments as a Java array
    * @return the result of the call as a {@link PyObject}
    */
     @Bypass
   default PyObject call(Object... args)
   {
-    return builtin().backend.call(this, builtin().tuple(args), null);
+    PyBuiltIn builtin = builtin();
+    // A trailing PyKwArgs holds keyword arguments, as for other varargs
+    // methods over a Python object.
+    if (args != null && args.length > 0 && args[args.length - 1] instanceof PyKwArgs)
+    {
+      PyDict kwargs = builtin.dict();
+      for (java.util.Map.Entry<String, Object> e : ((PyKwArgs) args[args.length - 1]).entrySet())
+        kwargs.putAny(builtin.str(e.getKey()), e.getValue());
+      Object[] positional = java.util.Arrays.copyOf(args, args.length - 1);
+      return builtin.backend.call(this, builtin.tuple(positional), kwargs);
+    }
+    return builtin.backend.call(this, builtin.tuple(args), null);
   }
 
   /**
