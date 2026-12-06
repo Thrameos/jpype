@@ -73,7 +73,11 @@ public class MainInterpreterCloseNGTest
           "        + \"    err = str(e)\\n\");",
           "    System.out.println(\"inside: \" + script.eval(\"err\"));",
           "    SubInterpreter sub = new SubInterpreter();",
-          "    sub.start();",
+          "    try { sub.start(); }",
+          "    catch (RuntimeException ex) {",
+          "      if (String.valueOf(ex.getMessage()).contains(\"Subinterpreters not supported\")) { System.out.println(\"skip\"); System.exit(0); }",
+          "      throw ex;",
+          "    }",
           "    Script subScript = new Script(sub);",
           "    System.out.println(\"sub: \" + subScript.eval(\"2 + 2\"));",
           "    script.exec(\"import threading, time\\nstarted = threading.Event()\");",
@@ -101,6 +105,8 @@ public class MainInterpreterCloseNGTest
   public void testCloseWithSubinterpreterAndBusyThread() throws Exception
   {
     String out = runChild(CHILD);
+    if (out.contains("skip"))
+      throw new org.testng.SkipException("Subinterpreters not supported");
     assertTrue(out.contains("cannot be closed from a call running in it"), out);
     assertTrue(out.contains("sub: 4"), out);
     assertTrue(out.contains("busy: finished"), out);
