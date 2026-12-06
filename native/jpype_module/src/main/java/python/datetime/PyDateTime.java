@@ -18,6 +18,7 @@ package python.datetime;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 
 /**
  * Java front-end interface for Python's {@code datetime.datetime} — a date
@@ -72,10 +73,28 @@ public interface PyDateTime extends PyDate
   boolean isAware();
 
   /**
+   * @return this instance's UTC offset in microseconds, or {@code null} if
+   * this instance is naive ({@link #isAware()} is {@code false}).  Python
+   * allows an offset with a fraction of a second.
+   */
+  Long utcOffsetMicroseconds();
+
+  /**
    * @return this instance's UTC offset in seconds, or {@code null} if this
    * instance is naive ({@link #isAware()} is {@code false}).
+   * @throws ArithmeticException if the offset has a fraction of a second,
+   * which a {@link ZoneOffset} cannot hold; use
+   * {@link #utcOffsetMicroseconds()}.
    */
-  Integer utcOffsetSeconds();
+  default Integer utcOffsetSeconds()
+  {
+    Long micros = utcOffsetMicroseconds();
+    if (micros == null)
+      return null;
+    if (micros % 1_000_000 != 0)
+      throw new ArithmeticException("UTC offset of " + micros + " microseconds is not a whole number of seconds");
+    return (int) (micros / 1_000_000);
+  }
 
   /**
    * @return the POSIX timestamp (seconds since the Unix epoch) for this
@@ -101,8 +120,8 @@ public interface PyDateTime extends PyDate
 
   /**
    * Promotes this value to the standard Java {@link Instant} equivalent,
-   * using {@link #utcOffsetSeconds()} to interpret {@link #toLocalDateTime()}
-   * as an absolute point in time.
+   * using {@link #utcOffsetMicroseconds()} to interpret
+   * {@link #toLocalDateTime()} as an absolute point in time, exactly.
    *
    * @return an {@link Instant} equal to this datetime.
    * @throws IllegalStateException if this instance is naive
@@ -111,13 +130,13 @@ public interface PyDateTime extends PyDate
    */
   default Instant toInstant()
   {
-    Integer offsetSeconds = utcOffsetSeconds();
-    if (offsetSeconds == null)
+    Long offsetMicros = utcOffsetMicroseconds();
+    if (offsetMicros == null)
     {
       throw new IllegalStateException(
               "naive datetime has no UTC offset; use toLocalDateTime() instead of toInstant()");
     }
-    return toLocalDateTime().toInstant(ZoneOffset.ofTotalSeconds(offsetSeconds));
+    return toLocalDateTime().toInstant(ZoneOffset.UTC).minus(offsetMicros, ChronoUnit.MICROS);
   }
 
 }

@@ -3,9 +3,11 @@ module: datetime
 class: datetime
 interface: python.datetime.PyDateTime
 ---
-def _utc_offset_seconds(x):
+def _utc_offset_microseconds(x):
     off = x.utcoffset()
-    return int(off.total_seconds()) if off is not None else None
+    if off is None:
+        return None
+    return (off.days * 86400 + off.seconds) * 1000000 + off.microseconds
 
 
 METHODS = {
@@ -14,6 +16,6 @@ METHODS = {
     ".second": lambda x: x.second,
     ".microsecond": lambda x: x.microsecond,
     ".isAware": lambda x: x.tzinfo is not None,
-    ".utcOffsetSeconds": _utc_offset_seconds,
+    ".utcOffsetMicroseconds": _utc_offset_microseconds,
     ".timestamp": lambda x: x.timestamp(),
 }

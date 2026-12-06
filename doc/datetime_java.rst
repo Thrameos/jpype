@@ -46,7 +46,11 @@ Naive vs. aware datetimes
 
 Like Python itself, a ``PyDateTime`` may be *naive* (no timezone
 information) or *aware* (carries a UTC offset). Check with ``isAware()``;
-``utcOffsetSeconds()`` is ``null`` for naive instances.
+``utcOffsetSeconds()`` and ``utcOffsetMicroseconds()`` are ``null`` for
+naive instances.  Python allows an offset with a fraction of a second,
+which ``utcOffsetMicroseconds()`` and ``toInstant()`` keep exactly;
+``utcOffsetSeconds()`` throws ``ArithmeticException`` for one, as a
+``java.time.ZoneOffset`` cannot hold it.
 
 .. code-block:: java
 

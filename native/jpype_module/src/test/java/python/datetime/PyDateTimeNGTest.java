@@ -103,6 +103,24 @@ public class PyDateTimeNGTest extends PyTestHarness
     assertEquals(dt.toInstant(), instant);
   }
 
+  @Test
+  public void testFractionalOffset()
+  {
+    // Python allows a UTC offset with microseconds; toInstant() keeps it,
+    // utcOffsetSeconds() cannot hold it.
+    context.exec("import datetime\n"
+            + "off = datetime.timezone(-datetime.timedelta(hours=1, microseconds=250))\n"
+            + "frac = datetime.datetime(2024, 1, 2, 3, 4, 5, 0, tzinfo=off)\n"
+            + "east = datetime.datetime(2024, 1, 2, 3, 4, 5, 6789, tzinfo=datetime.timezone(datetime.timedelta(hours=5, minutes=30)))\n");
+    PyDateTime frac = (PyDateTime) context.eval("frac");
+    assertEquals((long) frac.utcOffsetMicroseconds(), -3_600_000_250L);
+    assertEquals(frac.toInstant(), Instant.parse("2024-01-02T04:04:05.000250Z"));
+    assertThrows(ArithmeticException.class, frac::utcOffsetSeconds);
+    PyDateTime east = (PyDateTime) context.eval("east");
+    assertEquals((int) east.utcOffsetSeconds(), 19800);
+    assertEquals(east.toInstant(), Instant.parse("2024-01-01T21:34:05.006789Z"));
+  }
+
   @Test(expectedExceptions = IllegalStateException.class)
   public void testToInstantThrowsForNaive()
   {
