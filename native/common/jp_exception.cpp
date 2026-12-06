@@ -208,6 +208,9 @@ void convertPythonToJava(JPContext* context, const char* mesg)
 	JPJavaFrame frame = JPJavaFrame::outer(context);
 	jthrowable th;
 	JPPyErrFrame eframe;
+	// Before Python 3.12 the pending value may be a bare argument (such as
+	// the message string) rather than the exception instance.
+	eframe.normalize();
 	if (eframe.m_good && isJavaThrowable(eframe.m_ExceptionClass.get()))
 	{
 		eframe.m_good = false;
