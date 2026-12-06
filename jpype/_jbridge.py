@@ -827,7 +827,6 @@ def initialize():
         ".set": _seq_set,
         ".setAny": _seq_set,
         ".size": len,
-        ".subList": lambda x,s,e: x[s:e],
     }
 
     _PyTupleMethods = {
@@ -836,7 +835,6 @@ def initialize():
         ".get": _seq_get,
         ".indexOf": _indexof,
         ".size": len,
-        ".subList": lambda x,s,e: x[s:e],
     }
 
 

@@ -236,7 +236,7 @@ public class PyListNGTest extends PyTestHarness
   public void testSubList()
   {
     PyList list = context.listFromObjects("a", "b", "c", "d");
-    PyList sub = list.subList(1, 3);
+    java.util.List<PyObject> sub = list.subList(1, 3);
     assertEquals(sub.size(), 2);
     assertEquals(sub.get(0).toString(), "b");
     assertEquals(sub.get(1).toString(), "c");

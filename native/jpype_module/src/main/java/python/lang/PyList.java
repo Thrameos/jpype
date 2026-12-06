@@ -336,24 +336,6 @@ public interface PyList extends PySequence<PyObject>
   int size();
 
   /**
-   * Returns a view of the portion of the list between the specified
-   * {@code fromIndex}, inclusive, and {@code toIndex}, exclusive.
-   * <p>
-   * The returned sublist is backed by the original list, so changes to the
-   * sublist are reflected in the original list and vice versa.
-   * </p>
-   *
-   * @param fromIndex the starting index of the sublist (inclusive).
-   * @param toIndex the ending index of the sublist (exclusive).
-   * @return a {@link PyList} representing the specified range within the list.
-   * @throws IndexOutOfBoundsException if {@code fromIndex} or {@code toIndex}
-   * is out of range.
-   * @throws IllegalArgumentException if {@code fromIndex > toIndex}.
-   */
-  @Override
-  PyList subList(int fromIndex, int toIndex);
-
-  /**
    * Returns an array containing all elements in the list in proper sequence.
    * <p>
    * This method behaves similarly to {@link List#toArray()}, but is implemented

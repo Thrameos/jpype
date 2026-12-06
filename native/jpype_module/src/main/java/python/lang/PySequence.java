@@ -166,4 +166,25 @@ public interface PySequence<T extends PyObject> extends PyCollection<T>, List<T>
   {
     return builtin().backend.len(this);
   }
+
+  /**
+   * Returns a view of part of the sequence, as {@link List#subList} does.
+   *
+   * <p>
+   * Changes through the view change the sequence. Unlike Python's
+   * {@code x[from:to]} this is not a copy, and it is not a Python object.</p>
+   *
+   * @param fromIndex the first index, inclusive.
+   * @param toIndex the last index, exclusive.
+   * @return the view.
+   * @throws IndexOutOfBoundsException if {@code fromIndex < 0} or
+   * {@code toIndex > size()}.
+   * @throws IllegalArgumentException if {@code fromIndex > toIndex}.
+   */
+  @Bypass
+  @Override
+  default List<T> subList(int fromIndex, int toIndex)
+  {
+    return new PySequenceView<>(this).subList(fromIndex, toIndex);
+  }
 }

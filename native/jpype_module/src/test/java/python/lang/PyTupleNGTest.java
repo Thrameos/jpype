@@ -89,7 +89,7 @@ public class PyTupleNGTest extends PyTestHarness
   public void testSubList()
   {
     PyTuple tuple = context.tuple("a", "b", "c");
-    PyTuple subTuple = tuple.subList(0, 2);
+    java.util.List<PyObject> subTuple = tuple.subList(0, 2);
     assertEquals(subTuple.size(), 2, "Sublist size should be 2.");
     assertEquals(subTuple.get(0).toString(), "a", "First element of sublist should be 'a'.");
     assertEquals(subTuple.get(1).toString(), "b", "Second element of sublist should be 'b'.");

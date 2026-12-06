@@ -271,16 +271,4 @@ public interface PyTuple extends PySequence<PyObject>
     return StreamSupport.stream(this.spliterator(), false);
   }
 
-  /**
-   * Returns a sublist view of the tuple between the specified indices.
-   *
-   * @param fromIndex the starting index (inclusive)
-   * @param toIndex the ending index (exclusive)
-   * @return a sublist view of the tuple
-   * @throws IndexOutOfBoundsException if the indices are out of range
-   * @throws IllegalArgumentException if {@code fromIndex > toIndex}
-   */
-  @Override
-  PyTuple subList(int fromIndex, int toIndex);
-
 }

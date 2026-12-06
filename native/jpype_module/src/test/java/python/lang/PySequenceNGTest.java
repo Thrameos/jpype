@@ -105,6 +105,29 @@ public class PySequenceNGTest extends PyTestHarness
   }
 
   @Test
+  public void testSubListIsAView()
+  {
+    PyList list = (PyList) context.eval("[0, 1, 2, 3, 4, 5]");
+    java.util.List<PyObject> sub = list.subList(1, 4);
+    assertEquals(sub.toString(), "[1, 2, 3]");
+    PyObject nine = (PyObject) context.eval("9");
+    sub.set(0, nine);
+    sub.remove(2);
+    sub.add(nine);
+    assertEquals(list.toString(), "[0, 9, 2, 9, 4, 5]");
+    sub.clear();
+    assertEquals(list.toString(), "[0, 4, 5]");
+    assertTrue(sub.isEmpty());
+    assertThrows(IndexOutOfBoundsException.class, () -> list.subList(-1, 2));
+    assertThrows(IndexOutOfBoundsException.class, () -> list.subList(0, 4));
+    assertThrows(IllegalArgumentException.class, () -> list.subList(2, 1));
+
+    PyTuple tuple = (PyTuple) context.eval("(0, 1, 2)");
+    assertEquals(tuple.subList(1, 3).toString(), "[1, 2]");
+    assertThrows(IndexOutOfBoundsException.class, () -> tuple.subList(0, 4));
+  }
+
+  @Test
   public void testGetInt()
   {
     PySequence<?> seq = customSequence("[10, 20, 30]");
