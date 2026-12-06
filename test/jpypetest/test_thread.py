@@ -15,6 +15,12 @@
 #   See NOTICE file for details.
 #
 # *****************************************************************************
+import gc
+import sys
+import threading
+import time
+import weakref
+
 import jpype
 import common
 import pytest
@@ -191,3 +197,39 @@ class ThreadTestCase(common.JPypeTestCase):
             self.assertLess(countTypes() - before, n // 10)
         finally:
             executor.shutdown()
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="Windows uses a new thread state for each call")
+    def testJavaThreadKeepsThreadLocal(self):
+        # A Java thread calling Python keeps one thread state, so
+        # threading.local lasts between its calls, and the thread state is
+        # freed when the thread ends.
+        local = threading.local()
+        refs = []
+
+        class Box:
+            pass
+
+        def put():
+            box = Box()
+            local.box = box
+            refs.append(weakref.ref(box))
+
+        def get():
+            return "kept" if hasattr(local, "box") else "lost"
+
+        Callable = jpype.JClass("java.util.concurrent.Callable")
+        Executors = jpype.JClass("java.util.concurrent.Executors")
+        TimeUnit = jpype.JClass("java.util.concurrent.TimeUnit")
+        executor = Executors.newSingleThreadExecutor()
+        try:
+            executor.submit(jpype.JProxy(Callable, dict={"call": put})).get()
+            self.assertEqual(str(executor.submit(jpype.JProxy(Callable, dict={"call": get})).get()), "kept")
+        finally:
+            executor.shutdown()
+        self.assertTrue(executor.awaitTermination(20, TimeUnit.SECONDS))
+        # The thread state goes when the OS thread exits, just after that.
+        deadline = time.monotonic() + 20
+        while refs[0]() is not None and time.monotonic() < deadline:
+            gc.collect()
+            time.sleep(0.05)
+        self.assertIsNone(refs[0](), "the thread-local value of the ended thread was not released")

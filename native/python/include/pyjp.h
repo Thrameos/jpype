@@ -165,6 +165,8 @@ struct PyJPModuleState
 	PyThreadState* root_tstate;
 	bool is_main_interpreter;  // true if this is the main Python interpreter
 	bool is_shutting_down;     // true when interpreter is finalizing - don't call Python APIs
+	// Shared with the threads that kept a thread state of this interpreter.
+	std::shared_ptr<JPKeptLife>* kept_life;
 	int count;
 	int held;
 

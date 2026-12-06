@@ -853,6 +853,13 @@ void JPContext::shutdownJVM(bool destroyJVM, bool freeJVM)
 #endif
 	}
 
+	// Python frees the thread states Java threads kept as it finalizes;
+	// threads still ending now must leave theirs to it.
+	{
+		JPPyCallRelease call;
+		JPPy_closeKeptThreadStates(modulestate);
+	}
+
 	// unload the jvm library
 	m_JavaVM = nullptr;
 	m_Running = false;
@@ -988,14 +995,58 @@ namespace
 
 #else
 
+	// A thread state kept by JPPy_keepThreadState().
+	struct JPKeptState
+	{
+		std::shared_ptr<JPKeptLife> life;
+		PyThreadState* tstate;
+	} ;
+
+	// What to do when the thread exits: free the thread states it kept, and
+	// detach it from the JVM if JPype attached it (vm).
+	struct JPThreadExit
+	{
+		JavaVM* vm = nullptr;
+		std::vector<JPKeptState> kept;
+	} ;
+
+	// Frees a kept thread state on its own thread, unless its interpreter
+	// has ended or is ending (it frees its thread states itself then).
+	void freeKeptState(const JPKeptState& kept)
+	{
+		JPKeptLife& life = *kept.life;
+		{
+			std::lock_guard<std::mutex> guard(life.lock);
+			if (!life.alive)
+				return;
+			life.busy++;
+		}
+#if PY_VERSION_HEX>=0x030d0000
+		if (!Py_IsFinalizing())
+#else
+		if (!_Py_IsFinalizing())
+#endif
+		{
+			PyEval_RestoreThread(kept.tstate);
+			PyThreadState_Clear(kept.tstate);
+			PyThreadState_DeleteCurrent();
+		}
+		{
+			std::lock_guard<std::mutex> guard(life.lock);
+			life.busy--;
+		}
+		life.idle.notify_all();
+	}
+
 	void autoDetachOnThreadExit(void* value)
 	{
 		// pthread's destructor contract guarantees this is only called
-		// with the actual stored value, which registerAutoDetach() never
-		// sets to null -- this can't be exercised without violating that
-		// contract, kept purely as defense-in-depth.
+		// with the actual stored value, which is never null -- this can't
+		// be exercised without violating that contract, kept purely as
+		// defense-in-depth.
 		if (value == nullptr)
 			return;  // GCOVR_EXCL_LINE
+		auto* exit = (JPThreadExit*) value;
 		// The JVM may have been shut down -- and its shared library
 		// unloaded (JPPlatformAdapter::unloadLibrary(), called from
 		// JPContext::shutdownJVM() when freeJVM is set) -- in the time
@@ -1007,8 +1058,28 @@ namespace
 		// pointer, cleared by shutdownJVM() before the library is unloaded
 		// (and never cleared for an embedded context, whose JVM is the
 		// host), so a value that no longer matches it is stale.
-		JavaVM* vm = (JavaVM*) value;
-		if (vm == nullptr || vm != _JavaVM.load())
+		JavaVM* vm = _JavaVM.load();
+		JNIEnv* env;
+		bool attached = false;
+		if (!exit->kept.empty())
+		{
+			// Freeing a thread state releases what its Python objects hold,
+			// Java objects included: be attached while doing so.  A thread
+			// the JVM started is detached by now.
+			if (vm != nullptr && vm->GetEnv((void**) &env, USE_JNI_VERSION) == JNI_EDETACHED)
+			{
+#ifdef ANDROID
+				attached = vm->AttachCurrentThreadAsDaemon(&env, nullptr) == JNI_OK;
+#else
+				attached = vm->AttachCurrentThreadAsDaemon((void**) &env, nullptr) == JNI_OK;
+#endif
+			}
+			for (const JPKeptState& kept : exit->kept)
+				freeKeptState(kept);
+		}
+		bool detach = vm != nullptr && (exit->vm == vm || attached);
+		delete exit;
+		if (!detach)
 			return;
 		// AttachCurrentThread{,AsDaemon}() is documented to be a no-op if
 		// this thread is already attached, so calling it first -- rather
@@ -1016,7 +1087,6 @@ namespace
 		// guarantees the DetachCurrentThread below is always valid to
 		// call, regardless of what may have happened to this thread's
 		// attachment between registerAutoDetach() and now.
-		JNIEnv* env;
 		// Same header divergence as in JPContext::attachCurrentThread():
 		// Android's NDK jni.h wants JNIEnv**, desktop jni.h wants void**.
 #ifdef ANDROID
@@ -1037,16 +1107,75 @@ namespace
 		return key;
 	}
 
-	void registerAutoDetach(JavaVM* vm)
+	JPThreadExit* threadExit(bool create)
 	{
 		pthread_key_t key = autoDetachKey();
-		if (pthread_getspecific(key) == nullptr)
-			pthread_setspecific(key, vm);
+		auto* exit = (JPThreadExit*) pthread_getspecific(key);
+		if (exit == nullptr && create)
+		{
+			exit = new JPThreadExit();
+			pthread_setspecific(key, exit);
+		}
+		return exit;
+	}
+
+	void registerAutoDetach(JavaVM* vm)
+	{
+		JPThreadExit* exit = threadExit(true);
+		if (exit->vm == nullptr)
+			exit->vm = vm;
 	}
 
 	void unregisterAutoDetach()
 	{
-		pthread_setspecific(autoDetachKey(), nullptr);
+		JPThreadExit* exit = threadExit(false);
+		if (exit == nullptr)
+			return;
+		exit->vm = nullptr;
+		if (exit->kept.empty())
+		{
+			pthread_setspecific(autoDetachKey(), nullptr);
+			delete exit;
+		}
+	}
+
+	// Whether the calling thread is a virtual thread: it shares its OS
+	// thread, so it must not keep a thread state there.
+	bool isVirtualThread(JavaVM* vm)
+	{
+		JNIEnv* env;
+		if (vm == nullptr || vm->GetEnv((void**) &env, USE_JNI_VERSION) != JNI_OK)
+			return false;
+		static std::once_flag once;
+		static jclass threadClass = nullptr;
+		static jmethodID currentThread = nullptr;
+		static jmethodID isVirtual = nullptr;
+		std::call_once(once, [env]() {
+			jclass cls = env->FindClass("java/lang/Thread");
+			if (cls == nullptr)
+			{
+				env->ExceptionClear();  // GCOVR_EXCL_LINE
+				return;  // GCOVR_EXCL_LINE
+			}
+			currentThread = env->GetStaticMethodID(cls, "currentThread", "()Ljava/lang/Thread;");
+			// Java 21 and later.
+			isVirtual = env->GetMethodID(cls, "isVirtual", "()Z");
+			env->ExceptionClear();
+			if (currentThread != nullptr && isVirtual != nullptr)
+				threadClass = (jclass) env->NewGlobalRef(cls);
+			env->DeleteLocalRef(cls);
+		});
+		if (threadClass == nullptr)
+			return false;
+		jobject thread = env->CallStaticObjectMethod(threadClass, currentThread);
+		bool result = thread != nullptr && env->CallBooleanMethod(thread, isVirtual);
+		if (env->ExceptionCheck())
+		{
+			env->ExceptionClear();  // GCOVR_EXCL_LINE
+			result = true;  // GCOVR_EXCL_LINE
+		}
+		env->DeleteLocalRef(thread);
+		return result;
 	}
 
 #endif
@@ -1081,6 +1210,35 @@ void JPContext::attachCurrentThreadAsDaemon()
 	if (res != JNI_OK)
 		JP_RAISE(PyExc_RuntimeError, "Unable to attach to thread as daemon");
 	registerAutoDetach(m_JavaVM);
+}
+
+void JPPy_keepThreadState(PyJPModuleState* st)
+{
+#ifndef WIN32
+	if (st == nullptr || st->kept_life == nullptr || isVirtualThread(_JavaVM.load()))
+		return;
+	std::shared_ptr<JPKeptLife> life = *st->kept_life;
+	{
+		std::lock_guard<std::mutex> guard(life->lock);
+		if (!life->alive)
+			return;
+	}
+	threadExit(true)->kept.push_back({life, PyThreadState_Get()});
+	// The count that keeps it past the caller's PyGILState_Release().
+	PyGILState_Ensure();
+#endif
+}
+
+void JPPy_closeKeptThreadStates(PyJPModuleState* st)
+{
+	if (st == nullptr || st->kept_life == nullptr)
+		return;
+	JPKeptLife& life = **st->kept_life;
+	std::unique_lock<std::mutex> guard(life.lock);
+	life.alive = false;
+	life.idle.wait(guard, [&life]() {
+		return life.busy == 0;
+	});
 }
 
 bool JPContext::isThreadAttached()

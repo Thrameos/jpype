@@ -17,6 +17,9 @@
 #define JP_PYTHONTYPES_H_
 #include <Python.h>
 #include <vector>
+#include <mutex>
+#include <condition_variable>
+#include <memory>
 
 /**
  * This set of source are mostly sugar with some light weight
@@ -430,6 +433,39 @@ private:
  */
 void JPPy_restoreGILStateBinding(PyThreadState* bound);
 #endif
+
+struct PyJPModuleState;
+
+/**
+ * Whether an interpreter's kept thread states (JPPy_keepThreadState) may
+ * still be freed by their threads, and how many frees are in progress.
+ */
+struct JPKeptLife
+{
+	std::mutex lock;
+	std::condition_variable idle;
+	bool alive = true;
+	int busy = 0;
+};
+
+/**
+ * Keeps the thread state PyGILState_Ensure() just made for a thread that had
+ * none, so per-thread Python state (threading.local, the decimal context)
+ * lasts between the thread's calls, as on a thread Python started.  It is
+ * freed on the thread itself when the thread exits.  Not on Windows, where
+ * the thread exit callback runs under the loader lock, and not for a
+ * virtual thread, which does not own the OS thread.
+ *
+ * Call with the GIL held, right after that PyGILState_Ensure().
+ */
+void JPPy_keepThreadState(PyJPModuleState* st);
+
+/**
+ * Stops freeing this interpreter's kept thread states at thread exit: the
+ * interpreter frees them itself as it ends.  Waits for frees in progress,
+ * so it must be called without the GIL.
+ */
+void JPPy_closeKeptThreadStates(PyJPModuleState* st);
 
 /** * Used when leaving Python to enter a potentially blocking external call (like Java).
  * Releases the active interpreter's GIL, allowing other Python threads to execute.

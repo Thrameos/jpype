@@ -53,6 +53,24 @@ the full caveat, including the cross-interpreter proxy-smuggling guard
 that still applies even under own-GIL isolation.
 
 
+Per-thread Python state
+~~~~~~~~~~~~~~~~~~~~~~~
+
+Python keeps some state per thread: ``threading.local`` values, the
+``decimal`` context, what ``threading.current_thread()`` returns. A Java
+thread calling into the main interpreter gets a Python thread state on its
+first call and keeps it for its later ones, so that state lasts between
+its calls as it does on a thread Python started. Each Java thread has its
+own. The thread state, and what it holds, is freed when the thread ends.
+
+There are three exceptions, where every call gets a new thread state and
+per-thread values do not last past the call:
+
+* calls into a subinterpreter;
+* virtual threads, which share their OS thread with other virtual threads;
+* Windows, where the thread-exit callback that would free the thread state
+  runs under the DLL loader lock.
+
 Async calls
 --------------
 

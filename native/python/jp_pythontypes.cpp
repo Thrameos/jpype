@@ -426,7 +426,10 @@ JPPyCallAcquire::JPPyCallAcquire(PyJPModuleState* st)
 		m_NewState = -1;
 		return;
 	}
+	bool fresh = PyGILState_GetThisThreadState() == nullptr;
 	m_NewState = (long) PyGILState_Ensure();
+	if (fresh)
+		JPPy_keepThreadState(st);
 }
 
 void JPPyCallAcquire::cancel()
@@ -466,6 +469,8 @@ JPPyCallAcquire::JPPyCallAcquire(PyJPModuleState* st)
         {
             m_NewState = (PyThreadState*)(long) PyGILState_Ensure();
             m_UseGILState = true;
+            if (bound == nullptr)
+                JPPy_keepThreadState(st);
             return;
         }
     }

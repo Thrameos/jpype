@@ -1343,6 +1343,18 @@ static void PyJPModule_free(void *module)
 
 		delete st->jarTmpPath;
 		st->jarTmpPath = nullptr;
+
+		// The interpreter is ending: threads that kept one of its thread
+		// states must leave them to it.  Not waiting, as this holds the GIL.
+		if (st->kept_life != nullptr)
+		{
+			{
+				std::lock_guard<std::mutex> guard((*st->kept_life)->lock);
+				(*st->kept_life)->alive = false;
+			}
+			delete st->kept_life;
+			st->kept_life = nullptr;
+		}
 	}
 }
 
@@ -1466,6 +1478,7 @@ static int PyJPModule_exec(PyObject* module)
 #endif
 	st->count = 1;
 	st->held = 1;
+	st->kept_life = new std::shared_ptr<JPKeptLife>(std::make_shared<JPKeptLife>());
 
 	// TODO: we should probably pass the version directly from a scikit-build (cmake) defined macro.
 	PyModule_AddStringConstant(module, "__version__", "1.8.2.dev0");

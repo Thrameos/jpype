@@ -768,6 +768,9 @@ JNIEXPORT void JNICALL Java_org_jpype_internal_NativeLauncherControl_finishMain
 (JNIEnv *env, jclass cls, jlong ctx)
 {
 	JPContext* context = (JPContext*) ctx;
+	// Before taking the GIL, which a thread freeing one at its exit needs:
+	// Py_Finalize() frees the thread states Java threads kept.
+	JPPy_closeKeptThreadStates(context->modulestate);
 	PyGILState_STATE gstate = PyGILState_Ensure();
 	try
 	{
