@@ -15,6 +15,7 @@
  */
 package python.io;
 
+import java.io.IOException;
 import java.io.Reader;
 import java.util.Objects;
 
@@ -58,14 +59,21 @@ final class PyIOReader extends Reader
   }
 
   @Override
-  public int read(char[] cbuf, int off, int len)
+  public int read(char[] cbuf, int off, int len) throws IOException
   {
     Objects.checkFromIndexSize(off, len, cbuf.length);
     if (len == 0)
       return 0;
     if (pos >= pending.length())
     {
-      String chunk = stream.read(Math.max(len, bufferSize)).toString();
+      String chunk;
+      try
+      {
+        chunk = stream.read(Math.max(len, bufferSize)).toString();
+      } catch (RuntimeException ex)
+      {
+        throw PyIOErrors.toIOException(ex);
+      }
       if (chunk.isEmpty())
         return -1;
       pending = chunk;
@@ -78,9 +86,15 @@ final class PyIOReader extends Reader
   }
 
   @Override
-  public void close()
+  public void close() throws IOException
   {
-    stream.close();
+    try
+    {
+      stream.close();
+    } catch (RuntimeException ex)
+    {
+      throw PyIOErrors.toIOException(ex);
+    }
   }
 
 }

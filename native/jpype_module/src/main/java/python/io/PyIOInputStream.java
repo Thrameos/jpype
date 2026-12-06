@@ -15,9 +15,9 @@
  */
 package python.io;
 
+import java.io.IOException;
 import java.io.InputStream;
 import java.util.Objects;
-import python.lang.PyBytes;
 
 /**
  * Adapts a {@link PyBufferedIOBase} to {@link java.io.InputStream}, backing
@@ -25,11 +25,12 @@ import python.lang.PyBytes;
  *
  * Lets a {@code python.io} object stand in wherever Java code expects a
  * real {@code InputStream}. Reads are served out of an internal buffer
- * (default 8KB) refilled with a single bulk {@link PyBufferedIOBase#read(int)}
- * call, so single-byte {@code read()} calls and small {@code read(byte[],
- * int, int)} requests do not each cost a bridge round trip; a request
- * at least as large as the buffer bypasses it and reads straight into the
- * caller's array.
+ * (default 8KB) refilled with a single
+ * {@link PyBufferedIOBase#readInto1(byte[], int, int)} call, which copies
+ * the bytes in bulk and returns what is available rather than waiting for a
+ * full buffer (a pipe or socket is not held up); a request at least as large
+ * as the buffer bypasses it and reads straight into the caller's array.
+ * Python I/O errors, and reads once closed, are {@link IOException}s.
  */
 final class PyIOInputStream extends InputStream
 {
@@ -38,8 +39,10 @@ final class PyIOInputStream extends InputStream
 
   private final PyBufferedIOBase stream;
   private final byte[] buffer;
+  private final boolean closeStream;
   private int pos;
   private int limit;
+  private boolean closed;
 
   PyIOInputStream(PyBufferedIOBase stream)
   {
@@ -48,28 +51,44 @@ final class PyIOInputStream extends InputStream
 
   PyIOInputStream(PyBufferedIOBase stream, int bufferSize)
   {
+    this(stream, bufferSize, true);
+  }
+
+  PyIOInputStream(PyBufferedIOBase stream, int bufferSize, boolean closeStream)
+  {
     this.stream = stream;
     this.buffer = new byte[bufferSize];
+    this.closeStream = closeStream;
+  }
+
+  private int readInto(byte[] b, int off, int len) throws IOException
+  {
+    if (closed)
+      throw new IOException("Stream closed");
+    try
+    {
+      return stream.readInto1(b, off, len);
+    } catch (RuntimeException ex)
+    {
+      throw PyIOErrors.toIOException(ex);
+    }
   }
 
   /**
-   * Refills {@code buffer} from a single bulk {@code read()} call.
+   * Refills {@code buffer} with a single call into Python.
    *
    * @return the number of bytes filled; {@code 0} at EOF.
    */
-  private int fill()
+  private int fill() throws IOException
   {
-    PyBytes chunk = stream.read(buffer.length);
-    int n = chunk.size();
-    for (int i = 0; i < n; i++)
-      buffer[i] = (byte) (chunk.builtin().asLong(chunk.get(i)) & 0xFF);
+    int n = readInto(buffer, 0, buffer.length);
     pos = 0;
     limit = n;
     return n;
   }
 
   @Override
-  public int read()
+  public int read() throws IOException
   {
     if (pos >= limit && fill() == 0)
       return -1;
@@ -77,7 +96,7 @@ final class PyIOInputStream extends InputStream
   }
 
   @Override
-  public int read(byte[] b, int off, int len)
+  public int read(byte[] b, int off, int len) throws IOException
   {
     Objects.checkFromIndexSize(off, len, b.length);
     if (len == 0)
@@ -88,13 +107,8 @@ final class PyIOInputStream extends InputStream
       // benefit from buffering, so read straight into the caller's array.
       if (len >= buffer.length)
       {
-        PyBytes chunk = stream.read(len);
-        int n = chunk.size();
-        if (n == 0)
-          return -1;
-        for (int i = 0; i < n; i++)
-          b[off + i] = (byte) (chunk.builtin().asLong(chunk.get(i)) & 0xFF);
-        return n;
+        int n = readInto(b, off, len);
+        return n == 0 ? -1 : n;
       }
       if (fill() == 0)
         return -1;
@@ -106,9 +120,21 @@ final class PyIOInputStream extends InputStream
   }
 
   @Override
-  public void close()
+  public void close() throws IOException
   {
-    stream.close();
+    if (closed)
+      return;
+    closed = true;
+    pos = limit = 0;
+    // A stream Python passed to Java stays open.
+    if (!closeStream)
+      return;
+    try
+    {
+      stream.close();
+    } catch (RuntimeException ex)
+    {
+      throw PyIOErrors.toIOException(ex);
+    }
   }
-
 }

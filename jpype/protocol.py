@@ -112,13 +112,16 @@ class _JFile:
 @_jcustomizer.JConversion("java.io.InputStream", instanceof=io.BufferedIOBase)
 def _JInputStreamConvert(jcls, obj):
     iface = _jclass.JClass("python.io.PyBufferedIOBase")
-    return _jpype.JObject(obj, iface).asInputStream()
+    # The stream stays the caller's: closing the Java view leaves it open.
+    return _jpype.JObject(obj, iface).asInputStream(False)
 
 
 @_jcustomizer.JConversion("java.io.OutputStream", instanceof=io.BufferedIOBase)
 def _JOutputStreamConvert(jcls, obj):
     iface = _jclass.JClass("python.io.PyBufferedIOBase")
-    return _jpype.JObject(obj, iface).asOutputStream()
+    # The stream stays the caller's: closing the Java view flushes it and
+    # leaves it open (ZipOutputStream(bytesio).close() keeps the archive).
+    return _jpype.JObject(obj, iface).asOutputStream(False)
 
 
 # To be added in 1.1.x

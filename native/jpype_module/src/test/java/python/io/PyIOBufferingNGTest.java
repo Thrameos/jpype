@@ -51,7 +51,7 @@ public class PyIOBufferingNGTest extends PyTestHarness
     InvocationHandler handler = (proxy, method, args) ->
     {
       String name = method.getName();
-      if (name.equals("read") || name.equals("write"))
+      if (name.equals("read") || name.equals("readInto1") || name.equals("write"))
         counter.incrementAndGet();
       try
       {

@@ -3,7 +3,25 @@ module: io
 class: BufferedIOBase
 interface: python.io.PyBufferedIOBase
 ---
+import io
+
+def _readinto1(x, buffer, offset, length):
+    # One call per chunk, copied into the Java array in bulk.  read1 returns
+    # what is available (at least one byte, or none at EOF) rather than
+    # waiting for length bytes, as InputStream.read requires.
+    try:
+        data = x.read1(length)
+    except (AttributeError, io.UnsupportedOperation):
+        data = x.read(length)
+    if data is None:
+        raise BlockingIOError("no data available on a non-blocking stream")
+    n = len(data)
+    if n:
+        buffer[offset:offset + n] = data
+    return n
+
 METHODS = {
     ".read": lambda x, size=-1: x.read(size),
+    ".readInto1": _readinto1,
     ".write": lambda x, b: x.write(b),
 }

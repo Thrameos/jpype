@@ -53,18 +53,45 @@ public interface PyBufferedIOBase extends PyIOBase
   int write(PyBuffer buffer);
 
   /**
+   * Reads bytes into part of an array, as Python's {@code readinto1}: at most
+   * one read of the underlying stream, so it returns what is available (at
+   * least one byte unless at end of stream) rather than waiting for
+   * {@code length} bytes.
+   *
+   * @param buffer the array to fill.
+   * @param offset where in the array to start.
+   * @param length the most bytes to read.
+   * @return the number of bytes read, 0 at end of stream.
+   */
+  int readInto1(byte[] buffer, int offset, int length);
+
+  /**
    * Wraps this stream as a standard {@link java.io.InputStream}, so it can be
    * passed to Java APIs that expect one. The returned stream buffers reads
-   * internally (default 8KB), refilling with a single {@link #read(int)}
-   * call, so single-byte {@code read()} calls and small bulk requests don't
-   * each cost their own round trip into Python; a request at least as large
-   * as the buffer bypasses it.
+   * internally (default 8KB), refilling with a single
+   * {@link #readInto1(byte[], int, int)} call, so single-byte {@code read()}
+   * calls and small bulk requests don't each cost their own round trip into
+   * Python; a request at least as large as the buffer bypasses it. Closing
+   * it closes this stream.
    *
    * @return an {@code InputStream} view of this stream.
    */
   default InputStream asInputStream()
   {
-    return new PyIOInputStream(this);
+    return asInputStream(true);
+  }
+
+  /**
+   * Wraps this stream as a standard {@link java.io.InputStream}.
+   *
+   * @param closeStream whether closing the view closes this stream. Without
+   * it the view stops reading when closed and this stream stays open, as for
+   * a stream Python passed to Java.
+   * @return an {@code InputStream} view of this stream.
+   */
+  default InputStream asInputStream(boolean closeStream)
+  {
+    return new PyIOInputStream(this, PyIOInputStream.DEFAULT_BUFFER_SIZE, closeStream);
   }
 
   /**
@@ -74,12 +101,27 @@ public interface PyBufferedIOBase extends PyIOBase
    * {@link #write(PyBuffer)} call when the buffer fills, on {@code flush()},
    * or on {@code close()} — a pending write is not visible on the underlying
    * stream until then. A request at least as large as the buffer bypasses it.
+   * Closing it closes this stream.
    *
    * @return an {@code OutputStream} view of this stream.
    */
   default OutputStream asOutputStream()
   {
-    return new PyIOOutputStream(this);
+    return asOutputStream(true);
+  }
+
+  /**
+   * Wraps this stream as a standard {@link java.io.OutputStream}.
+   *
+   * @param closeStream whether closing the view closes this stream. Without
+   * it closing the view flushes this stream and leaves it open, as for a
+   * stream Python passed to Java (a ZipOutputStream over a BytesIO must not
+   * close the BytesIO holding the archive).
+   * @return an {@code OutputStream} view of this stream.
+   */
+  default OutputStream asOutputStream(boolean closeStream)
+  {
+    return new PyIOOutputStream(this, PyIOOutputStream.DEFAULT_BUFFER_SIZE, closeStream);
   }
 
 }

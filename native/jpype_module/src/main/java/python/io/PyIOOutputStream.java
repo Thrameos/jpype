@@ -18,7 +18,6 @@ package python.io;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.Objects;
-import python.lang.PyBytes;
 
 /**
  * Adapts a {@link PyBufferedIOBase} to {@link java.io.OutputStream}, backing
@@ -40,6 +39,7 @@ final class PyIOOutputStream extends java.io.OutputStream
 
   private final PyBufferedIOBase stream;
   private final byte[] buffer;
+  private final boolean closeStream;
   private int count;
   private boolean closed;
 
@@ -50,17 +50,35 @@ final class PyIOOutputStream extends java.io.OutputStream
 
   PyIOOutputStream(PyBufferedIOBase stream, int bufferSize)
   {
-    this.stream = stream;
-    this.buffer = new byte[bufferSize];
+    this(stream, bufferSize, true);
   }
 
-  private void flushBuffer()
+  PyIOOutputStream(PyBufferedIOBase stream, int bufferSize, boolean closeStream)
+  {
+    this.stream = stream;
+    this.buffer = new byte[bufferSize];
+    this.closeStream = closeStream;
+  }
+
+  private void send(byte[] chunk) throws IOException
+  {
+    try
+    {
+      stream.write(stream.builtin().bytes(chunk));
+    } catch (RuntimeException ex)
+    {
+      throw PyIOErrors.toIOException(ex);
+    }
+  }
+
+  private void flushBuffer() throws IOException
   {
     if (count == 0)
       return;
-    PyBytes bytes = stream.builtin().bytes(Arrays.copyOf(buffer, count));
-    stream.write(bytes);
+    // Emptied first: a failed write is reported once, not sent again later.
+    byte[] chunk = Arrays.copyOf(buffer, count);
     count = 0;
+    send(chunk);
   }
 
   // OutputStream and Writer raise IOException once closed; the buffer would
@@ -90,8 +108,7 @@ final class PyIOOutputStream extends java.io.OutputStream
     if (len >= buffer.length)
     {
       flushBuffer();
-      byte[] chunk = (off == 0 && len == b.length) ? b : Arrays.copyOfRange(b, off, off + len);
-      stream.write(stream.builtin().bytes(chunk));
+      send((off == 0 && len == b.length) ? b : Arrays.copyOfRange(b, off, off + len));
       return;
     }
     if (count + len > buffer.length)
@@ -105,11 +122,17 @@ final class PyIOOutputStream extends java.io.OutputStream
   {
     ensureOpen();
     flushBuffer();
-    stream.flush();
+    try
+    {
+      stream.flush();
+    } catch (RuntimeException ex)
+    {
+      throw PyIOErrors.toIOException(ex);
+    }
   }
 
   @Override
-  public void close()
+  public void close() throws IOException
   {
     if (closed)
       return;
@@ -119,8 +142,17 @@ final class PyIOOutputStream extends java.io.OutputStream
       flushBuffer();
     } finally
     {
-      stream.close();
+      try
+      {
+        // A stream Python passed to Java stays open, flushed.
+        if (closeStream)
+          stream.close();
+        else
+          stream.flush();
+      } catch (RuntimeException ex)
+      {
+        throw PyIOErrors.toIOException(ex);
+      }
     }
   }
-
 }
