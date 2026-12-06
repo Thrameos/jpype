@@ -17,6 +17,7 @@ package python.lang;
 
 import java.util.Iterator;
 import java.util.List;
+import java.util.ListIterator;
 import org.jpype.annotation.Bypass;
 
 /**
@@ -186,5 +187,33 @@ public interface PySequence<T extends PyObject> extends PyCollection<T>, List<T>
   default List<T> subList(int fromIndex, int toIndex)
   {
     return new PySequenceView<>(this).subList(fromIndex, toIndex);
+  }
+
+  @Bypass
+  @Override
+  default ListIterator<T> listIterator()
+  {
+    return new PySequenceView<>(this).listIterator();
+  }
+
+  @Bypass
+  @Override
+  default ListIterator<T> listIterator(int index)
+  {
+    return new PySequenceView<>(this).listIterator(index);
+  }
+
+  @Bypass
+  @Override
+  default Object[] toArray()
+  {
+    return new PySequenceView<>(this).toArray();
+  }
+
+  @Bypass
+  @Override
+  default <A> A[] toArray(A[] a)
+  {
+    return new PySequenceView<>(this).toArray(a);
   }
 }

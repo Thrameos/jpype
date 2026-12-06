@@ -83,4 +83,46 @@ public class PyMutableSetNGTest extends PyTestHarness
     PyMutableSet<?> set = mutableSetOf("_pi_mutset_empty");
     assertEquals(set.size(), 0);
   }
+
+  @Test
+  public void testCollectionChanges()
+  {
+    @SuppressWarnings("unchecked")
+    PyMutableSet<PyObject> set = (PyMutableSet<PyObject>) mutableSetOf("_ms_changes", 1, 2);
+    PyObject three = (PyObject) context.eval("3");
+    PyObject one = (PyObject) context.eval("1");
+    assertTrue(set.add(three));
+    assertFalse(set.add(three));
+    assertTrue(set.remove(three));
+    assertFalse(set.remove(three));
+    assertTrue(set.addAll(java.util.Arrays.asList(three)));
+    assertTrue(set.removeAll(java.util.Arrays.asList(three)));
+    assertTrue(set.retainAll(java.util.Arrays.asList(one)));
+    assertEquals(set.size(), 1);
+    assertEquals(set.toArray().length, 1);
+    assertTrue(set.containsAll(java.util.Arrays.asList(one)));
+    set.clear();
+    assertTrue(set.isEmpty());
+  }
+
+  @Test
+  public void testDictViewsAreReadOnlySets()
+  {
+    for (String make : new String[]
+    {
+      "{1: 2, 3: 4}.keys()", "{1: 2, 3: 4}.items()"
+    })
+    {
+      @SuppressWarnings("unchecked")
+      java.util.Set<Object> view = (java.util.Set<Object>) context.eval(make);
+      Object first = view.iterator().next();
+      assertEquals(view.toArray().length, 2, make);
+      assertEquals(new java.util.ArrayList<>(view).size(), 2, make);
+      assertTrue(view.containsAll(java.util.Arrays.asList(first)), make);
+      assertThrows(make, UnsupportedOperationException.class, () -> view.add(first));
+      assertThrows(make, UnsupportedOperationException.class, () -> view.remove(first));
+      assertThrows(make, UnsupportedOperationException.class, () -> view.clear());
+      assertEquals(view.size(), 2, make);
+    }
+  }
 }

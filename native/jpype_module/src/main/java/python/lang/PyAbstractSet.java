@@ -15,6 +15,8 @@
  */
 package python.lang;
 
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Iterator;
 import java.util.Set;
 import org.jpype.annotation.Bypass;
@@ -107,4 +109,79 @@ public interface PyAbstractSet<T extends PyObject> extends PyCollection<T>, Set<
     return builtin().len(this);
   }
 
+  @Bypass
+  @Override
+  default boolean containsAll(Collection<?> collection)
+  {
+    for (Object o : collection)
+    {
+      if (!contains(o))
+        return false;
+    }
+    return true;
+  }
+
+  @Bypass
+  @Override
+  default Object[] toArray()
+  {
+    ArrayList<Object> out = new ArrayList<>();
+    for (Object o : this)
+      out.add(o);
+    return out.toArray();
+  }
+
+  @Bypass
+  @Override
+  default <A> A[] toArray(A[] a)
+  {
+    ArrayList<Object> out = new ArrayList<>();
+    for (Object o : this)
+      out.add(o);
+    return out.toArray(a);
+  }
+
+  // A Python Set (such as dict.keys()) is read-only; PyMutableSet and PySet
+  // supply the changes.
+  @Bypass
+  @Override
+  default boolean add(T e)
+  {
+    throw new UnsupportedOperationException("set is read-only");
+  }
+
+  @Bypass
+  @Override
+  default boolean addAll(Collection<? extends T> c)
+  {
+    throw new UnsupportedOperationException("set is read-only");
+  }
+
+  @Bypass
+  @Override
+  default boolean remove(Object o)
+  {
+    throw new UnsupportedOperationException("set is read-only");
+  }
+
+  @Bypass
+  @Override
+  default boolean removeAll(Collection<?> c)
+  {
+    throw new UnsupportedOperationException("set is read-only");
+  }
+
+  @Bypass
+  @Override
+  default boolean retainAll(Collection<?> c)
+  {
+    throw new UnsupportedOperationException("set is read-only");
+  }
+
+  @Bypass
+  @Override
+  default void clear()
+  {
+    throw new UnsupportedOperationException("set is read-only");
+  }
 }

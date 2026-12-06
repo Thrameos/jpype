@@ -128,6 +128,7 @@ def initialize():
     _PyCombinable = JClass("python.lang.PyCombinable")
     _RuntimeException = JClass("java.lang.RuntimeException")
     _IndexOutOfBounds = JClass("java.lang.IndexOutOfBoundsException")
+    _UnsupportedOperation = JClass("java.lang.UnsupportedOperationException")
 
     # Attribute helpers
     def _attr(name):
@@ -776,6 +777,60 @@ def initialize():
         x.extend(nl)
         return changed
 
+    # The List changes on any Python sequence; Java expects
+    # UnsupportedOperationException from one that cannot change.
+    def _mutable_seq(x):
+        if not isinstance(x, MutableSequence):
+            raise _UnsupportedOperation("%s is immutable" % type(x).__name__)
+
+    def _seq_add(x, *args):
+        _mutable_seq(x)
+        if len(args) == 1:
+            x.append(args[0])
+            return True
+        _check_index(x, args[0], 1)
+        x.insert(args[0], args[1])
+
+    def _seq_add_all(x, *args):
+        _mutable_seq(x)
+        if len(args) == 1:
+            c = list(args[0])
+            x.extend(c)
+            return bool(c)
+        i, c = args
+        _check_index(x, i, 1)
+        # Snapshot first: c may be x itself.
+        c = list(c)
+        for j, v in enumerate(c):
+            x.insert(i + j, v)
+        return bool(c)
+
+    def _seq_clear(x):
+        _mutable_seq(x)
+        del x[:]
+
+    def _seq_remove_where(x, keep):
+        _mutable_seq(x)
+        changed = False
+        for i in reversed(range(len(x))):
+            if not keep(x[i]):
+                del x[i]
+                changed = True
+        return changed
+
+    def _seq_remove_all(x, c):
+        contains = _membership(c)
+        return _seq_remove_where(x, lambda v: not contains(v))
+
+    def _seq_retain_all(x, c):
+        return _seq_remove_where(x, _membership(c))
+
+    def _lastindexof(x, v):
+        for i in reversed(range(len(x))):
+            if x[i] == v:
+                return i
+        return -1
+
     def _c_insert_all(x, i, c):
         _check_index(x, i, 1)
         # Snapshot first: c may be x itself (list.addAll(i, list)).
@@ -804,8 +859,15 @@ def initialize():
     }
 
     _PySequenceMethods: MutableMapping[str, Callable] = {
+        ".add": _seq_add,
+        ".addAll": _seq_add_all,
+        ".clear": _seq_clear,
+        ".containsAll": _contains_all,
         ".indexOf": _indexof,
+        ".lastIndexOf": _lastindexof,
         ".remove": _seq_remove,
+        ".removeAll": _seq_remove_all,
+        ".retainAll": _seq_retain_all,
         ".set": _seq_set,
         ".setAny": _seq_set,
     }
@@ -954,8 +1016,49 @@ def initialize():
         ".unionUpdate": lambda x,s: x.update(s),
         ".update": set.update,
     }
+    def _mset_add(x, v):
+        n = len(x)
+        x.add(v)
+        return len(x) != n
+
+    def _mset_add_all(x, c):
+        n = len(x)
+        for v in list(c):
+            x.add(v)
+        return len(x) != n
+
+    def _mset_remove(x, v):
+        n = len(x)
+        x.discard(v)
+        return len(x) != n
+
+    def _mset_remove_all(x, c):
+        n = len(x)
+        for v in list(c):
+            x.discard(v)
+        return len(x) != n
+
+    # A registered MutableSet need only have add and discard.
+    def _mset_clear(x):
+        for v in list(x):
+            x.discard(v)
+
+    def _mset_retain_all(x, c):
+        contains = _membership(c)
+        drop = [v for v in x if not contains(v)]
+        for v in drop:
+            x.discard(v)
+        return bool(drop)
+
     _PyAbstractSetMethods: MutableMapping[str, Callable] = {}
-    _PyMutableSetMethods: MutableMapping[str, Callable] = {}
+    _PyMutableSetMethods: MutableMapping[str, Callable] = {
+        ".add": _mset_add,
+        ".addAll": _mset_add_all,
+        ".clear": _mset_clear,
+        ".remove": _mset_remove,
+        ".removeAll": _mset_remove_all,
+        ".retainAll": _mset_retain_all,
+    }
     _PyFrozenSetMethods: MutableMapping[str, Callable] = {
         ".contains": lambda x,v: v in x,
         ".copy": frozenset.copy,

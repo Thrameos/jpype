@@ -15,6 +15,7 @@
  */
 package python.lang;
 
+import java.util.Collection;
 import org.jpype.annotation.Bypass;
 
 /**
@@ -39,4 +40,22 @@ public interface PyMutableSet<T extends PyObject> extends PyAbstractSet<T>
   {
     return builtin().len(this);
   }
+
+  @Override
+  boolean add(T e);
+
+  @Override
+  boolean addAll(Collection<? extends T> c);
+
+  @Override
+  boolean remove(Object o);
+
+  @Override
+  boolean removeAll(Collection<?> c);
+
+  @Override
+  boolean retainAll(Collection<?> c);
+
+  @Override
+  void clear();
 }

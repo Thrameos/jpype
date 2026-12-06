@@ -128,6 +128,49 @@ public class PySequenceNGTest extends PyTestHarness
   }
 
   @Test
+  public void testListMethodsOnAnySequence()
+  {
+    for (String make : new String[]
+    {
+      "[1, 2, 1]", "(1, 2, 1)", "b'\\x01\\x02\\x01'", "bytearray(b'\\x01\\x02\\x01')",
+      "memoryview(b'\\x01\\x02\\x01')",
+      "__import__('collections').UserList([1, 2, 1])",
+      "__import__('array').array('i', [1, 2, 1])"
+    })
+    {
+      @SuppressWarnings("unchecked")
+      java.util.List<Object> seq = (java.util.List<Object>) context.eval(make);
+      Object one = seq.get(0);
+      assertEquals(seq.toArray().length, 3, make);
+      assertEquals(seq.toArray(new Object[0]).length, 3, make);
+      assertEquals(new java.util.ArrayList<>(seq).size(), 3, make);
+      assertEquals(seq.lastIndexOf(one), 2, make);
+      assertTrue(seq.containsAll(java.util.Arrays.asList(one)), make);
+      assertEquals(seq.listIterator(1).next().toString(), "2", make);
+      boolean mutable = make.startsWith("[") || make.startsWith("bytearray") || make.contains("UserList") || make.contains("array(");
+      if (!mutable)
+      {
+        assertThrows(make, UnsupportedOperationException.class, () -> seq.add(one));
+        assertThrows(make, UnsupportedOperationException.class, () -> seq.removeAll(java.util.Arrays.asList(one)));
+        assertThrows(make, UnsupportedOperationException.class, () -> seq.clear());
+        continue;
+      }
+      assertTrue(seq.add(one), make);
+      seq.add(0, seq.get(1));
+      assertTrue(seq.addAll(java.util.Arrays.asList(one)), make);
+      assertTrue(seq.addAll(1, java.util.Arrays.asList(one)), make);
+      assertEquals(seq.size(), 7, make);
+      assertTrue(seq.removeAll(java.util.Arrays.asList(one)), make);
+      assertEquals(seq.size(), 2, make);
+      seq.add(one);
+      assertTrue(seq.retainAll(java.util.Arrays.asList(one)), make);
+      assertEquals(seq.size(), 1, make);
+      seq.clear();
+      assertTrue(seq.isEmpty(), make);
+    }
+  }
+
+  @Test
   public void testGetInt()
   {
     PySequence<?> seq = customSequence("[10, 20, 30]");

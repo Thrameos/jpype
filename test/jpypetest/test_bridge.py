@@ -572,3 +572,40 @@ class TestPyBuiltInSuite(common.JPypeTestCase):
             del inherited[key]
             _jpype._cache_methods.clear()
             _jpype._cache_methods.update(saved)
+
+    def testEveryAbstractMethodIsMapped(self):
+        # A Java call to an abstract method with no Python function behind
+        # it fails with NoSuchMethodError, so each must be mapped.  equals
+        # and hashCode are left out here.
+        import array
+        import collections
+        Modifier = JClass("java.lang.reflect.Modifier")
+        handled = {"builtin", "toString", "equals", "hashCode"}
+        samples = [[1], (1,), b"a", bytearray(b"a"), memoryview(b"a"), "a",
+                   {1: 2}, {1}, frozenset({1}), range(1), 1, 1.0, 1j,
+                   slice(1), collections.UserList([1]), array.array("i", [1]),
+                   collections.OrderedDict(a=1), collections.Counter("a"),
+                   collections.defaultdict(int), collections.ChainMap({}),
+                   collections.UserDict(), iter([1]), (i for i in [1]),
+                   {1: 2}.keys(), {1: 2}.values(), {1: 2}.items(), len, int,
+                   enumerate([1]), zip([1])]
+        for obj in samples:
+            interfaces, methods = _jpype.probe(obj)
+            found = [m for intf in interfaces for m in intf.class_.getMethods()
+                     if not Modifier.isStatic(m.getModifiers())]
+
+            def signature(m):
+                return (str(m.getName()), tuple(str(t.getName()) for t in m.getParameterTypes()))
+            # A default in one interface covers the same method left
+            # abstract in another (List.toArray and PySequence.toArray).
+            covered = {signature(m) for m in found if m.isDefault()}
+            missing = set()
+            for m in found:
+                if signature(m) in covered or str(m.getName()) in handled:
+                    continue
+                if any(a.annotationType().getSimpleName() == "Bypass"
+                       for a in m.getAnnotations()):
+                    continue
+                if "." + str(m.getName()) not in methods:
+                    missing.add("%s.%s" % (m.getDeclaringClass().getSimpleName(), m.getName()))
+            self.assertEqual(sorted(missing), [], type(obj).__name__)
