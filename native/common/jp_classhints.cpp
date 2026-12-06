@@ -165,7 +165,7 @@ JPMethodMatch::JPMethodMatch(JPJavaFrame &frame, JPPyObjectVector& args, bool ca
 
 JPConversion::~JPConversion() = default;
 
-uint64_t JPClassHints::s_Generation = 1;
+std::atomic<uint64_t> JPClassHints::s_Generation{1};
 
 JPClassHints::JPClassHints()
 {

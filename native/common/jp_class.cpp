@@ -488,10 +488,11 @@ void JPClass::clearConversionCache()
 JPMatch::Type JPClass::findJavaConversion(JPMatch &match)
 {
 	JP_TRACE_IN("JPClass::findJavaConversion");
-	if (m_ConversionCacheGeneration != JPClassHints::s_Generation)
+	uint64_t generation = JPClassHints::s_Generation.load();
+	if (m_ConversionCacheGeneration != generation)
 	{
 		m_ConversionCache.clear();
-		m_ConversionCacheGeneration = JPClassHints::s_Generation;
+		m_ConversionCacheGeneration = generation;
 	}
 
 	auto *type = Py_TYPE(match.object);

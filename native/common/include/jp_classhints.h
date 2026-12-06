@@ -16,6 +16,7 @@
 #ifndef JP_CLASSHINTS_H
 #define JP_CLASSHINTS_H
 
+#include <atomic>
 class JPConversion
 {
 public:
@@ -109,9 +110,10 @@ public:
 	 * is deliberately global/coarse rather than per-owning-class (which
 	 * would need a back-pointer this class doesn't have) -- hint mutation
 	 * only happens at setup time, so invalidating a bit more than strictly
-	 * necessary costs nothing in practice.
+	 * necessary costs nothing in practice.  Atomic because interpreters
+	 * with their own GIL can change hints at the same time.
 	 */
-	static uint64_t s_Generation;
+	static std::atomic<uint64_t> s_Generation;
 private:
 	std::list<JPConversion*> conversions;
 } ;
