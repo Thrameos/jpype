@@ -62,14 +62,29 @@ thread calling into the main interpreter gets a Python thread state on its
 first call and keeps it for its later ones, so that state lasts between
 its calls as it does on a thread Python started. Each Java thread has its
 own. The thread state, and what it holds, is freed when the thread ends.
+The same holds for each subinterpreter it calls: a thread keeps one thread
+state per interpreter, and closing a subinterpreter frees the ones threads
+kept there.
 
-There are three exceptions, where every call gets a new thread state and
+There are two exceptions, where every call gets a new thread state and
 per-thread values do not last past the call:
 
-* calls into a subinterpreter;
 * virtual threads, which share their OS thread with other virtual threads;
 * Windows, where the thread-exit callback that would free the thread state
   runs under the DLL loader lock.
+
+Virtual threads
+~~~~~~~~~~~~~~~
+
+A call into Python may wait for the GIL, and it runs in native code: both
+hold a virtual thread's carrier, so a few such calls would stall every
+other virtual thread. A virtual thread therefore hands each call to a pool
+of platform worker threads and waits for it. Python's callbacks into Java
+during that call run on the worker, not on the virtual thread, so they do
+not see its ``ThreadLocal`` values or the locks it holds. The pool has
+``jpype.virtual.max_threads`` workers (default 64); further calls wait for
+a free one. The hand-off costs time on every call: Python work is better
+done from platform threads.
 
 Async calls
 --------------

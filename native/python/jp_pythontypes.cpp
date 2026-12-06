@@ -451,6 +451,7 @@ extern "C" PyThreadState* _PyThreadState_GetCurrent(void);
 JPPyCallAcquire::JPPyCallAcquire(PyJPModuleState* st)
 {
     // If interpreter is shutting down, don't acquire GIL - mark as cancelled
+    m_Kept = false;
     if (st->is_shutting_down)
     {
         m_NewState = nullptr;
@@ -487,11 +488,16 @@ JPPyCallAcquire::JPPyCallAcquire(PyJPModuleState* st)
     }
     else
     {
-        // Need to create a thread state for this subinterpreter
-        // The quirk: we must hold a valid state while creating the new one
+        // Use the thread state this thread kept for this interpreter, or
+        // create one and keep it if this thread may.
         m_Bound = PyGILState_GetThisThreadState();
-        m_NewState = PyThreadState_New(st->interp_state);
+        m_NewState = JPPy_findKeptThreadState(st);
+        m_Kept = m_NewState != nullptr;
+        if (!m_Kept)
+            m_NewState = PyThreadState_New(st->interp_state);
         m_PriorState = PyThreadState_Swap(m_NewState);
+        if (!m_Kept && !st->is_main_interpreter)
+            m_Kept = JPPy_keepSubThreadState(st, m_NewState);
         m_UseGILState = false;
     }
 }
@@ -521,6 +527,7 @@ void JPPyCallAcquire::cancel()
     // Set sentinel values to skip release in destructor
     m_NewState = nullptr;
     m_UseGILState = false;
+    m_Kept = false;
 }
 
 JPPyCallAcquire::~JPPyCallAcquire()
@@ -529,6 +536,12 @@ JPPyCallAcquire::~JPPyCallAcquire()
     if (m_UseGILState)
     {
         PyGILState_Release((PyGILState_STATE)(long)m_NewState);
+    }
+    else if (m_Kept)
+    {
+        PyThreadState_Swap(m_PriorState);
+        if (m_PriorState == nullptr)
+            JPPy_restoreGILStateBinding(m_Bound);
     }
     else if (m_NewState != nullptr)
     {

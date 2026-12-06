@@ -410,6 +410,8 @@ private:
     PyThreadState* m_PriorState;
     PyThreadState* m_Bound;
     bool m_UseGILState;
+    // m_NewState is a kept thread state: detach it at the end, not delete.
+    bool m_Kept;
 #endif
 };
 
@@ -446,6 +448,8 @@ struct JPKeptLife
 	std::condition_variable idle;
 	bool alive = true;
 	int busy = 0;
+	// The kept thread states not freed yet.
+	std::vector<PyThreadState*> states;
 };
 
 /**
@@ -459,6 +463,29 @@ struct JPKeptLife
  * Call with the GIL held, right after that PyGILState_Ensure().
  */
 void JPPy_keepThreadState(PyJPModuleState* st);
+
+/**
+ * The calling thread's kept thread state of this interpreter, or nullptr.
+ */
+PyThreadState* JPPy_findKeptThreadState(PyJPModuleState* st);
+
+/**
+ * Keeps a subinterpreter thread state the calling thread made with
+ * PyThreadState_New(), as JPPy_keepThreadState() does for the main
+ * interpreter.  Between calls it must be detached and not bound for
+ * PyGILState, so that finishing the subinterpreter can free it from
+ * another thread: JPPy_restoreGILStateBinding() does that.
+ *
+ * @return whether it is kept; if not, the caller deletes it.
+ */
+bool JPPy_keepSubThreadState(PyJPModuleState* st, PyThreadState* tstate);
+
+/**
+ * Frees the kept thread states of a subinterpreter that is ending, from
+ * the thread ending it, after JPPy_closeKeptThreadStates().  Py_EndInterpreter()
+ * requires its own to be the last thread state.  Call with the GIL held.
+ */
+void JPPy_freeKeptThreadStates(PyJPModuleState* st);
 
 /**
  * Stops freeing this interpreter's kept thread states at thread exit: the

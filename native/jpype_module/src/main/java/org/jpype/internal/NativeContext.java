@@ -730,6 +730,18 @@ public class NativeContext
    * @param x is true if an exception should be thrown.
    * @throws InterruptedException
    */
+  /**
+   * Whether the calling thread may keep a Python thread state between its
+   * calls; native code asks once per thread.
+   *
+   * @return true if it may.
+   */
+  @Exported
+  public static boolean keepsThreadState()
+  {
+    return VirtualThreads.keepsThreadState();
+  }
+
   @Exported
   public void clearInterrupt(boolean x) throws InterruptedException
   {

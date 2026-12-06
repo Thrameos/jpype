@@ -5,6 +5,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.Map;
 import org.jpype.internal.NativeContext;
+import org.jpype.internal.VirtualThreads;
 import python.lang.PyBuiltIn;
 import python.lang.PyKwArgs;
 
@@ -28,6 +29,10 @@ public class ProxyInstance implements InvocationHandler
   @Override
   public Object invoke(Object proxy, Method method, Object[] args) throws Throwable
   {
+    // A virtual thread must not wait for the GIL or run native code on its
+    // carrier: a worker makes the call.
+    if (VirtualThreads.isVirtual(Thread.currentThread()))
+      return VirtualThreads.handoff(() -> invoke(proxy, method, args));
     NativeContext context = type.context;
     if (context.isShutdown())
       throw new RuntimeException("Proxy called during shutdown");

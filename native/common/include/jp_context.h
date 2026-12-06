@@ -81,6 +81,9 @@ public:
 	void attachCurrentThread();
 	void attachCurrentThreadAsDaemon();
 	bool isThreadAttached();
+	// Whether the calling thread may keep a Python thread state between
+	// its calls (see JPPy_keepThreadState).
+	bool keepsThreadState();
 	void detachCurrentThread();
 
 	PyJPModuleState *modulestate;
@@ -211,6 +214,7 @@ public:
 	jmethodID m_Context_NewWrapperID{};
 	jmethodID m_Context_StoreGlobalID{};
 	jmethodID m_Context_RetrieveGlobalID{};
+	jmethodID m_Context_KeepsThreadStateID{};
 
 	// --- Support Utilities ---
 	// createException/getExcClass/getExcValue back the current (not

@@ -16,6 +16,7 @@
 #include "jpype.h"
 #include "pyjp.h"
 #include <mutex>
+#include <algorithm>
 #include "jp_typemanager.h"
 #include "jp_stringtype.h"
 #include "jp_classloader.h"
@@ -649,6 +650,7 @@ void JPContext::initializeResources(JNIEnv* env, bool interrupt)
 	m_Context_NewWrapperID = frame.GetMethodID(contextClass, "newWrapper", "(J)V");
 	m_Context_StoreGlobalID = frame.GetMethodID(contextClass, "storeGlobal", "(Ljava/lang/Object;)J");
 	m_Context_RetrieveGlobalID = frame.GetMethodID(contextClass, "retrieveGlobal", "(J)Ljava/lang/Object;");
+	m_Context_KeepsThreadStateID = frame.GetStaticMethodID(contextClass, "keepsThreadState", "()Z");
 
 	// Now safe to run initialize()/scanExistingJars() - any storeGlobal()
 	// callbacks they trigger (e.g. primitive type construction) can now
@@ -1020,6 +1022,7 @@ namespace
 			if (!life.alive)
 				return;
 			life.busy++;
+			life.states.erase(std::remove(life.states.begin(), life.states.end(), kept.tstate), life.states.end());
 		}
 #if PY_VERSION_HEX>=0x030d0000
 		if (!Py_IsFinalizing())
@@ -1139,45 +1142,6 @@ namespace
 		}
 	}
 
-	// Whether the calling thread is a virtual thread: it shares its OS
-	// thread, so it must not keep a thread state there.
-	bool isVirtualThread(JavaVM* vm)
-	{
-		JNIEnv* env;
-		if (vm == nullptr || vm->GetEnv((void**) &env, USE_JNI_VERSION) != JNI_OK)
-			return false;
-		static std::once_flag once;
-		static jclass threadClass = nullptr;
-		static jmethodID currentThread = nullptr;
-		static jmethodID isVirtual = nullptr;
-		std::call_once(once, [env]() {
-			jclass cls = env->FindClass("java/lang/Thread");
-			if (cls == nullptr)
-			{
-				env->ExceptionClear();  // GCOVR_EXCL_LINE
-				return;  // GCOVR_EXCL_LINE
-			}
-			currentThread = env->GetStaticMethodID(cls, "currentThread", "()Ljava/lang/Thread;");
-			// Java 21 and later.
-			isVirtual = env->GetMethodID(cls, "isVirtual", "()Z");
-			env->ExceptionClear();
-			if (currentThread != nullptr && isVirtual != nullptr)
-				threadClass = (jclass) env->NewGlobalRef(cls);
-			env->DeleteLocalRef(cls);
-		});
-		if (threadClass == nullptr)
-			return false;
-		jobject thread = env->CallStaticObjectMethod(threadClass, currentThread);
-		bool result = thread != nullptr && env->CallBooleanMethod(thread, isVirtual);
-		if (env->ExceptionCheck())
-		{
-			env->ExceptionClear();  // GCOVR_EXCL_LINE
-			result = true;  // GCOVR_EXCL_LINE
-		}
-		env->DeleteLocalRef(thread);
-		return result;
-	}
-
 #endif
 } // namespace
 
@@ -1215,18 +1179,93 @@ void JPContext::attachCurrentThreadAsDaemon()
 void JPPy_keepThreadState(PyJPModuleState* st)
 {
 #ifndef WIN32
-	if (st == nullptr || st->kept_life == nullptr || isVirtualThread(_JavaVM.load()))
+	if (st == nullptr || st->kept_life == nullptr || st->context == nullptr || !st->context->keepsThreadState())
 		return;
 	std::shared_ptr<JPKeptLife> life = *st->kept_life;
+	PyThreadState* tstate = PyThreadState_Get();
 	{
 		std::lock_guard<std::mutex> guard(life->lock);
 		if (!life->alive)
 			return;
+		life->states.push_back(tstate);
 	}
-	threadExit(true)->kept.push_back({life, PyThreadState_Get()});
+	threadExit(true)->kept.push_back({life, tstate});
 	// The count that keeps it past the caller's PyGILState_Release().
 	PyGILState_Ensure();
 #endif
+}
+
+PyThreadState* JPPy_findKeptThreadState(PyJPModuleState* st)
+{
+#ifndef WIN32
+	JPThreadExit* exit = threadExit(false);
+	if (exit == nullptr || st == nullptr || st->kept_life == nullptr)
+		return nullptr;
+	PyThreadState* found = nullptr;
+	std::vector<JPKeptState>& kept = exit->kept;
+	for (size_t i = 0; i < kept.size();)
+	{
+		bool alive;
+		{
+			std::lock_guard<std::mutex> guard(kept[i].life->lock);
+			alive = kept[i].life->alive;
+		}
+		// The interpreter of one that is not alive freed it, or will.
+		if (!alive)
+		{
+			kept.erase(kept.begin() + i);
+			continue;
+		}
+		if (kept[i].life == *st->kept_life)
+			found = kept[i].tstate;
+		i++;
+	}
+	return found;
+#else
+	return nullptr;
+#endif
+}
+
+bool JPPy_keepSubThreadState(PyJPModuleState* st, PyThreadState* tstate)
+{
+#ifndef WIN32
+	if (st == nullptr || st->kept_life == nullptr || st->context == nullptr || !st->context->keepsThreadState())
+		return false;
+	std::shared_ptr<JPKeptLife> life = *st->kept_life;
+	{
+		std::lock_guard<std::mutex> guard(life->lock);
+		if (!life->alive)
+			return false;
+		life->states.push_back(tstate);
+	}
+	threadExit(true)->kept.push_back({life, tstate});
+	return true;
+#else
+	return false;
+#endif
+}
+
+void JPPy_freeKeptThreadStates(PyJPModuleState* st)
+{
+	if (st == nullptr || st->kept_life == nullptr)
+		return;
+	std::vector<PyThreadState*> states;
+	{
+		JPKeptLife& life = **st->kept_life;
+		std::lock_guard<std::mutex> guard(life.lock);
+		states.swap(life.states);
+	}
+	for (PyThreadState* tstate : states)
+	{
+#if PY_VERSION_HEX>=0x030c0000
+		// Kept thread states are not bound between calls (see
+		// JPPy_keepSubThreadState).  Should one be, deleting it here would
+		// unbind this thread's own instead.
+		tstate->_status.bound_gilstate = 0;
+#endif
+		PyThreadState_Clear(tstate);
+		PyThreadState_Delete(tstate);
+	}
 }
 
 void JPPy_closeKeptThreadStates(PyJPModuleState* st)
@@ -1239,6 +1278,23 @@ void JPPy_closeKeptThreadStates(PyJPModuleState* st)
 	life.idle.wait(guard, [&life]() {
 		return life.busy == 0;
 	});
+}
+
+bool JPContext::keepsThreadState()
+{
+	// Not before the Java side is ready, nor for a thread the JVM does not
+	// know.
+	JNIEnv* env;
+	if (m_JavaVM == nullptr || m_Context_KeepsThreadStateID == nullptr
+			|| m_JavaVM->functions->GetEnv(m_JavaVM, (void**) &env, USE_JNI_VERSION) != JNI_OK)
+		return false;
+	jboolean keeps = env->CallStaticBooleanMethod(m_ContextClass, m_Context_KeepsThreadStateID);
+	if (env->ExceptionCheck())
+	{
+		env->ExceptionClear();  // GCOVR_EXCL_LINE
+		return false;  // GCOVR_EXCL_LINE
+	}
+	return keeps == JNI_TRUE;
 }
 
 bool JPContext::isThreadAttached()

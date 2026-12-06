@@ -110,17 +110,26 @@ static void abortSubInterpreter(JNIEnv *env, PyThreadState *tstate, PyThreadStat
 	// native context still exists, as close() does.  Those calls take the
 	// interpreter's GIL themselves.
 	jobject javaContext = nullptr;
+	PyJPModuleState* st = nullptr;
 	PyObject* name = PyUnicode_FromString("_jpype");
 	PyObject* module = name != nullptr ? PyImport_GetModule(name) : nullptr;
 	Py_XDECREF(name);
 	if (module != nullptr && PyModule_Check(module))
 	{
-		auto* st = reinterpret_cast<PyJPModuleState*>(PyModule_GetState(module));
+		st = reinterpret_cast<PyJPModuleState*>(PyModule_GetState(module));
 		if (st != nullptr && st->context != nullptr && st->context->getJavaContext() != nullptr)
 			javaContext = env->NewLocalRef(st->context->getJavaContext());
 	}
 	Py_XDECREF(module);
 	PyErr_Clear();
+
+	// Py_EndInterpreter() requires ours to be the last thread state: free
+	// those that threads kept during the failed start, as finishSub() does.
+	PyEval_SaveThread();
+	JPPy_closeKeptThreadStates(st);
+	PyEval_RestoreThread(tstate);
+	JPPy_freeKeptThreadStates(st);
+
 	if (javaContext != nullptr)
 	{
 		PyEval_SaveThread();
@@ -715,6 +724,16 @@ JNIEXPORT void JNICALL Java_org_jpype_internal_NativeLauncherControl_finishSub
 	PyThreadState *bound = PyGILState_GetThisThreadState();
 	if (bound != nullptr && bound->interp == st->interp_state)
 		bound = nullptr;
+	// Threads that kept a thread state of this interpreter leave it to us
+	// from now on.  Without the GIL: a thread freeing one at its exit needs it.
+	if (current != nullptr)
+	{
+		PyThreadState* saved = PyEval_SaveThread();
+		JPPy_closeKeptThreadStates(st);
+		PyEval_RestoreThread(saved);
+	}
+	else
+		JPPy_closeKeptThreadStates(st);
 	if (current != nullptr && current->interp == st->interp_state)
 	{
 		tstate = current;
@@ -728,6 +747,10 @@ JNIEXPORT void JNICALL Java_org_jpype_internal_NativeLauncherControl_finishSub
 	try
 	{
 		runPythonExit(env, context);
+
+		// Py_EndInterpreter() requires ours to be the last thread state.
+		// Before Java detaches: they may hold Java objects.
+		JPPy_freeKeptThreadStates(st);
 
 		// Mark interpreter as shutting down - prevents JPPyCallAcquire from trying to acquire GIL
 		st->is_shutting_down = true;
