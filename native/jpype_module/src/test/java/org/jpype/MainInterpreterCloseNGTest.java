@@ -517,6 +517,97 @@ public class MainInterpreterCloseNGTest
     assertTrue(out.contains("closed"), out);
   }
 
+  private static final String CHILD_MAIN_CALL_IN_SUB_CALL = String.join("\n",
+          "import org.jpype.*;",
+          "public class Child {",
+          "  static Script MAIN;",
+          "  public static class Hop implements java.util.function.Supplier<String> {",
+          "    public String get() { return String.valueOf(MAIN.eval(\"where()\")); }",
+          "  }",
+          "  public static void main(String[] args) throws Exception {",
+          "    MainInterpreter main = MainInterpreter.getInstance();",
+          "    main.start();",
+          "    MAIN = new Script(main);",
+          "    MAIN.exec(\"import sys\\nMAIN_MODULES = sys.modules\\n\"",
+          "        + \"def where():\\n\"",
+          "        + \"    import sys\\n\"",
+          "        + \"    return 'main' if sys.modules is MAIN_MODULES else 'sub'\\n\");",
+          "    System.getProperties().put(\"jpype.test.hop\", new Hop());",
+          "    String probe = \"import java.lang\\nresult = str(java.lang.System.getProperties().get('jpype.test.hop').get())\\n\";",
+          "    SubInterpreter shared = new SubInterpreter();",
+          "    try { shared.start(); }",
+          "    catch (RuntimeException ex) {",
+          "      if (String.valueOf(ex.getMessage()).contains(\"Subinterpreters not supported\")) { System.out.println(\"skip\"); System.exit(0); }",
+          "      throw ex;",
+          "    }",
+          "    Script s = new Script(shared);",
+          "    s.exec(\"import jpype.imports\\n\" + probe);",
+          "    System.out.println(\"shared: \" + s.eval(\"result\"));",
+          "    shared.close();",
+          "    SubInterpreter own;",
+          "    try { own = SubInterpreterBuilder.ownGil().start(); }",
+          "    catch (RuntimeException ex) { System.out.println(\"own: skip \" + ex.getMessage()); own = null; }",
+          "    if (own != null) {",
+          "      Script o = new Script(own);",
+          "      o.exec(\"import jpype.imports\\n\" + probe);",
+          "      System.out.println(\"own: \" + o.eval(\"result\"));",
+          "      own.close();",
+          "    }",
+          "    main.close();",
+          "    System.out.println(\"closed\");",
+          "  }",
+          "}",
+          "");
+
+  @Test(timeOut = 120000)
+  public void testMainCallInsideSubinterpreterCallRunsInMain() throws Exception
+  {
+    // Java code called from a subinterpreter calls the main interpreter on
+    // the same thread: that call runs in main, not in the subinterpreter.
+    String out = runChild(CHILD_MAIN_CALL_IN_SUB_CALL);
+    if (out.contains("skip"))
+      throw new org.testng.SkipException("Subinterpreters not supported");
+    assertTrue(out.contains("shared: main"), out);
+    if (!out.contains("own: skip"))
+      assertTrue(out.contains("own: main"), out);
+    assertTrue(out.contains("closed"), out);
+  }
+
+  private static final String CHILD_SYSTEM_EXIT_FROM_PYTHON = String.join("\n",
+          "import org.jpype.*;",
+          "public class Child {",
+          "  public static void main(String[] args) throws Exception {",
+          "    MainInterpreter.getInstance().start();",
+          "    new Script(MainInterpreter.getInstance()).exec(\"import atexit, sys, jpype, jpype.imports, java.lang\\n\"",
+          "        + \"atexit.register(lambda: print('atexit: ran', flush=True))\\n\"",
+          "        + \"sys.stdout.write('buffered\\\\n')\\n\"",
+          "        + \"java.lang.System.exit(7)\\n\");",
+          "  }",
+          "}",
+          "");
+
+  @Test(timeOut = 120000)
+  public void testSystemExitFromPythonFinalizesPython() throws Exception
+  {
+    // The call that runs System.exit() never returns; exit does not wait
+    // for it, and Python's exit still runs: atexit, buffered output.
+    long start = System.nanoTime();
+    Process p = startChild(CHILD_SYSTEM_EXIT_FROM_PYTHON);
+    try
+    {
+      String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+      assertTrue(p.waitFor(60, TimeUnit.SECONDS), out);
+      long millis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+      assertTrue(out.contains("buffered"), out);
+      assertTrue(out.contains("atexit: ran"), out);
+      assertEquals(p.exitValue(), 7, out);
+      assertTrue(millis < 8000, "exit took " + millis + " ms\n" + out);
+    } finally
+    {
+      p.destroyForcibly();
+    }
+  }
+
   private static final String CHILD_CONCURRENT_SUBS = String.join("\n",
           "import org.jpype.*;",
           "import java.util.*;",

@@ -455,15 +455,22 @@ JPPyCallAcquire::JPPyCallAcquire(PyJPModuleState* st)
         return;
     }
 
-    // For main interpreter, use simple GIL state API (works reliably)
+    // For main interpreter, use simple GIL state API (works reliably),
+    // unless this thread is inside a call into a subinterpreter: that
+    // call's thread state is the one bound for PyGILState, so
+    // PyGILState_Ensure() would run this call in the subinterpreter.
     if (st->is_main_interpreter)
     {
-        m_NewState = (PyThreadState*)(long) PyGILState_Ensure();
-        m_UseGILState = true;
-        return;
+        PyThreadState* bound = PyGILState_GetThisThreadState();
+        if (bound == nullptr || bound->interp == st->interp_state)
+        {
+            m_NewState = (PyThreadState*)(long) PyGILState_Ensure();
+            m_UseGILState = true;
+            return;
+        }
     }
 
-    // For subinterpreter: manual thread state management
+    // Otherwise: manual thread state management
     PyThreadState *tstate = _PyThreadState_GetCurrent();
 
     // Check if we already have the right interpreter
