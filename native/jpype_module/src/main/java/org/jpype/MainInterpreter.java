@@ -295,9 +295,18 @@ public class MainInterpreter implements Interpreter
    */
   public void interactive()
   {
-    if (!isStarted())
+    NativeContext ctx = context;
+    if (!isStarted() || ctx == null)
       throw new IllegalStateException("Python interpreter not running");
-    NativeLauncherControl.interactive(context.address());
+    // Closing waits for the session to end.
+    ctx.enterCall();
+    try
+    {
+      NativeLauncherControl.interactive(ctx.address());
+    } finally
+    {
+      ctx.exitCall();
+    }
   }
 
   /**

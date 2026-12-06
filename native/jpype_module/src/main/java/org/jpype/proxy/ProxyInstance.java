@@ -32,6 +32,21 @@ public class ProxyInstance implements InvocationHandler
     if (context.isShutdown())
       throw new RuntimeException("Proxy called during shutdown");
 
+    // Everything below can call into Python (method names are interned as
+    // Python strings on first use), so all of it counts as a call: closing
+    // the interpreter waits for it, and refuses it once closing has begun.
+    context.enterCall();
+    try
+    {
+      return invokeEntered(proxy, method, args);
+    } finally
+    {
+      context.exitCall();
+    }
+  }
+
+  private Object invokeEntered(Object proxy, Method method, Object[] args) throws Throwable
+  {
     MethodDescriptor md = type.getMethodDescriptor(method);
     if (md.bypass)
       return md.defaultHandler.bindTo(proxy).invokeWithArguments(args);
@@ -86,15 +101,7 @@ public class ProxyInstance implements InvocationHandler
     }
 
     // Resolve method parameter and return types
-    Object result;
-    context.enterCall();
-    try
-    {
-      result = hostInvoke(md.name, instance, md.returnType, scratch, flat, posCount, kwCount);
-    } finally
-    {
-      context.exitCall();
-    }
+    Object result = hostInvoke(md.name, instance, md.returnType, scratch, flat, posCount, kwCount);
 
     if (result != scratch)
       return result;

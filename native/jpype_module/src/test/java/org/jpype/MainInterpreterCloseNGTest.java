@@ -142,6 +142,51 @@ public class MainInterpreterCloseNGTest
     assertTrue(out.contains("atexit: ran"), out);
   }
 
+  private static final String CHILD_INTERACTIVE = String.join("\n",
+          "import org.jpype.*;",
+          "public class Child {",
+          "  public static void main(String[] args) throws Exception {",
+          "    MainInterpreter main = MainInterpreter.getInstance();",
+          "    main.start();",
+          "    Thread repl = new Thread(main::interactive);",
+          "    repl.start();",
+          "    Thread.sleep(1000);",
+          "    Thread closer = new Thread(main::close);",
+          "    closer.start();",
+          "    closer.join(1500);",
+          "    System.out.println(closer.isAlive() ? \"close: waiting\" : \"close: returned early\");",
+          "    closer.join(30000);",
+          "    repl.join(30000);",
+          "    System.out.println(closer.isAlive() ? \"close: hung\" : \"close: returned\");",
+          "    System.exit(0);",
+          "  }",
+          "}",
+          "");
+
+  @Test(timeOut = 120000)
+  public void testCloseWaitsForInteractiveSession() throws Exception
+  {
+    // close() from another thread waits for a running interactive session,
+    // which ends when its input does.
+    Process p = startChild(CHILD_INTERACTIVE);
+    java.io.InputStream in = p.getInputStream();
+    StringBuilder out = new StringBuilder();
+    while (out.indexOf("close: ") < 0 || out.indexOf("\n", out.indexOf("close: ")) < 0)
+    {
+      int c = in.read();
+      if (c < 0)
+        break;
+      out.append((char) c);
+    }
+    p.getOutputStream().close();
+    out.append(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+    assertTrue(p.waitFor(60, TimeUnit.SECONDS), out.toString());
+    String text = out.toString();
+    assertTrue(text.contains("close: waiting"), text);
+    assertTrue(text.contains("close: returned"), text);
+    assertEquals(p.exitValue(), 0, text);
+  }
+
   // The child exits the JVM without closing Python: Python is closed at
   // exit, after the shutdown hooks Python registered.
   private static final String CHILD_EXIT = String.join("\n",
