@@ -18,7 +18,6 @@ package org.jpype.ref;
 import java.lang.ref.ReferenceQueue;
 import java.util.logging.Logger;
 import java.util.logging.Level;
-import org.jpype.MainInterpreter;
 import org.jpype.internal.NativeContext;
 
 /**
@@ -174,11 +173,10 @@ public final class NativeReferenceQueue extends ReferenceQueue<Object>
     LOGGER.fine("NativeReferenceQueue worker thread shutting down.");
     stopWorker();
 
-    // Empty the queue
-    if (!MainInterpreter.getInstance().isJava())
-    {
-      hostReferences.flush();
-    }
+    // Release the Python objects Java still holds.  Every caller runs this
+    // while this queue's interpreter is still alive; where the JVM outlives
+    // Python (Android), stopWorker() is used instead.
+    hostReferences.flush();
     LOGGER.fine("NativeReferenceQueue worker thread stopped.");
   }
 

@@ -492,4 +492,24 @@ public class SubInterpreterNGTest extends PyTestHarness
     }
     assertEquals(registry.size(), before);
   }
+
+  public static volatile boolean heldObjectDeleted;
+
+  @Test
+  public void testCloseReleasesObjectsJavaHolds()
+  {
+    // A Python object Java still holds when the subinterpreter closes is
+    // released, so its __del__ runs, rather than leaked.
+    heldObjectDeleted = false;
+    SubInterpreter sub = startOrSkip();
+    Script script = new Script(sub);
+    script.exec("import jpype\n"
+            + "class Held:\n"
+            + "    def __del__(self):\n"
+            + "        jpype.JClass('python.lang.SubInterpreterNGTest').heldObjectDeleted = True\n");
+    PyObject held = script.eval("Held()");
+    sub.close();
+    assertTrue(heldObjectDeleted);
+    assertNotNull(held);
+  }
 }
