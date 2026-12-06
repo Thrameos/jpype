@@ -85,13 +85,13 @@ public final class GlobalPool
   static final int BLOCK_SHIFT = 6;
   static final int BLOCK_MASK = 0x3F;
 
-  // A handle is prefix(16) | stamp(16) | generation(8) | index(24).
+  // A handle is prefix(16) | stamp(8) | generation(8) | index(32).
   private static final int PREFIX_SHIFT = 48;
-  private static final int STAMP_SHIFT = 32;
-  private static final int GENERATION_SHIFT = 24;
-  private static final long INDEX_MASK = 0xFFFFFFL;
+  private static final int STAMP_SHIFT = 40;
+  private static final int GENERATION_SHIFT = 32;
+  private static final long INDEX_MASK = 0xFFFFFFFFL;
   private static final int GENERATION_MASK = 0xFF;
-  private static final long STAMP_MASK = 0xFFFFL;
+  private static final long STAMP_MASK = 0xFFL;
   private static final long PREFIX_MASK = 0xFFFFL;
 
   private static final VarHandle AH = MethodHandles.arrayElementVarHandle(Object[].class);
@@ -453,7 +453,7 @@ public final class GlobalPool
 
   /**
    * MurmurHash3-style 64-bit finalizer, used to spread a raw context
-   * pointer across all bits before masking down to the stamp's 16 - a
+   * pointer across all bits before masking down to the stamp's 8 - a
    * plain {@code Long.hashCode} would leave the low bits of a
    * sequential/aligned pointer largely unchanged, which is exactly the
    * part {@link #STAMP_MASK} keeps.

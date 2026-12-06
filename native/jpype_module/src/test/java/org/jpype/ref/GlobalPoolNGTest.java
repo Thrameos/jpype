@@ -69,7 +69,7 @@ public class GlobalPoolNGTest
     GlobalPool.tryRelease(first);
     Object second = new Object();
     long reused = pool.add(second);
-    assertEquals(reused & ~0xFF000000L, first & ~0xFF000000L);
+    assertEquals(reused & ~0xFF00000000L, first & ~0xFF00000000L);
     assertNotEquals(reused, first);
     assertSame(pool.get(reused), second);
     pool.close();
@@ -207,7 +207,7 @@ public class GlobalPoolNGTest
       GlobalPool.tryRelease(first);
       Object occupant = new Object();
       long second = pool.add(occupant);
-      assertEquals(second & 0xFFFFFFL, first & 0xFFFFFFL, "slot should be reused");
+      assertEquals(second & 0xFFFFFFFFL, first & 0xFFFFFFFFL, "slot should be reused");
       assertNotEquals(second, first);
       assertNull(pool.get(first));
       GlobalPool.tryRelease(first);
