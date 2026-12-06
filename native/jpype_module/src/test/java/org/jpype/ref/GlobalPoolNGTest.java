@@ -63,18 +63,16 @@ public class GlobalPoolNGTest
   @Test
   public void testReleasedSlotIsReusedForNextAdd()
   {
-    // No generation guard, by design - matches JNI's own global-ref slot
-    // reuse. Safe because a handle is only ever resolved through its live
-    // owning C++ wrapper, which is also the only thing that ever releases
-    // it, exactly once, from its own destructor - so nothing can resolve
-    // `first` again after release, whether or not its slot gets reused.
+    // The slot is reused; the handle differs only in its generation.
     GlobalPool pool = new GlobalPool();
     long first = pool.add(new Object());
     GlobalPool.tryRelease(first);
     Object second = new Object();
     long reused = pool.add(second);
-    assertEquals(reused, first);
+    assertEquals(reused & ~0xFF000000L, first & ~0xFF000000L);
+    assertNotEquals(reused, first);
     assertSame(pool.get(reused), second);
+    pool.close();
   }
 
   @Test
@@ -193,6 +191,32 @@ public class GlobalPoolNGTest
       if (collidedNew != null)
         collidedNew.unregisterForTest();
       GlobalPool.setNextPrefixForTest(savedNext);
+    }
+  }
+
+  @Test
+  public void testReleasedHandleDoesNotReachNewOccupant()
+  {
+    // A slot freed and reused must not be reachable through the handle it
+    // had before: resolving it gives null and releasing it again does
+    // nothing to the new occupant.
+    GlobalPool pool = new GlobalPool();
+    try
+    {
+      long first = pool.add(new Object());
+      GlobalPool.tryRelease(first);
+      Object occupant = new Object();
+      long second = pool.add(occupant);
+      assertEquals(second & 0xFFFFFFL, first & 0xFFFFFFL, "slot should be reused");
+      assertNotEquals(second, first);
+      assertNull(pool.get(first));
+      GlobalPool.tryRelease(first);
+      assertSame(pool.get(second), occupant);
+      GlobalPool.tryRelease(second);
+      assertNull(pool.get(second));
+    } finally
+    {
+      pool.close();
     }
   }
 

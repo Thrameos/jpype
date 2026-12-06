@@ -57,17 +57,13 @@ import java.util.logging.Logger;
  * did not actually mint the handle.</p>
  *
  * <p>
- * Freed slots are reused (see {@link #add}/{@link #remove}), the same as
- * a JNI global ref slot - there is no generation counter guarding against
- * a released handle resolving to whatever now occupies its old slot. That
- * is safe by construction, not by checked accident: a handle is only ever
- * resolved through its live owning C++ wrapper (JPClass/JPMethod/JPField/
- * ...), and that same wrapper's destructor is the only thing that calls
- * {@link #tryRelease} on it, exactly once. Nothing can call {@link #get}
- * on a handle after its owner's destructor has already run - that would
- * require using an already-destroyed C++ object - so a released handle is
- * never resolved again by anything, whether or not its slot has since
- * been reused. Matching JNI's own guarantee level here, not exceeding it.</p>
+ * Freed slots are reused (see {@link #add}/{@link #remove}).  Each slot
+ * has an 8-bit generation, advanced when the slot is freed and encoded in
+ * every handle, so a handle that was already released - resolved or
+ * released again by mistake - names nothing rather than whatever now
+ * occupies its old slot.  Each handle is meant to be released exactly
+ * once, by its owner's destructor; the generation catches a mistake
+ * (except for one that comes back exactly 256 reuses later).</p>
  *
  * <p>
  * Storage is 64-slot blocks with a {@code long} occupancy bitmask per
@@ -89,13 +85,17 @@ public final class GlobalPool
   static final int BLOCK_SHIFT = 6;
   static final int BLOCK_MASK = 0x3F;
 
+  // A handle is prefix(16) | stamp(16) | generation(8) | index(24).
   private static final int PREFIX_SHIFT = 48;
   private static final int STAMP_SHIFT = 32;
-  private static final long INDEX_MASK = 0xFFFFFFFFL;
+  private static final int GENERATION_SHIFT = 24;
+  private static final long INDEX_MASK = 0xFFFFFFL;
+  private static final int GENERATION_MASK = 0xFF;
   private static final long STAMP_MASK = 0xFFFFL;
   private static final long PREFIX_MASK = 0xFFFFL;
 
   private static final VarHandle AH = MethodHandles.arrayElementVarHandle(Object[].class);
+  private static final VarHandle GH = MethodHandles.arrayElementVarHandle(int[].class);
   private static final Logger LOGGER = Logger.getLogger(GlobalPool.class.getName());
 
   private static final AtomicInteger NEXT_PREFIX = new AtomicInteger(1);
@@ -107,6 +107,9 @@ public final class GlobalPool
   // volatile so a growing array (see realloc) is safely published to
   // concurrent lock-free readers in get() without them needing a lock.
   private volatile Object[][] slots;
+  // Each slot's generation, in blocks parallel to slots.  Published before
+  // slots, so a reader that sees a block in slots also sees its generations.
+  private volatile int[][] generations;
   private long[] occupied;
   private int blockCount = 1;
   private int currentBlock = 0;
@@ -144,6 +147,8 @@ public final class GlobalPool
   GlobalPool(long contextAddress, boolean register)
   {
     this.stamp = (int) (mixStamp(contextAddress) & STAMP_MASK);
+    generations = new int[1][];
+    generations[0] = new int[BLOCK_SIZE];
     slots = new Object[1][];
     slots[0] = new Object[BLOCK_SIZE];
     occupied = new long[1];
@@ -189,6 +194,7 @@ public final class GlobalPool
     // Only this pool's entry: once closed, its prefix may belong to another.
     REGISTRY.remove(prefix, this);
     slots = new Object[0][];
+    generations = new int[0][];
     occupied = new long[0];
     blockCount = 0;
     currentBlock = 0;
@@ -213,10 +219,11 @@ public final class GlobalPool
     if (blockCount == 0 || slots[currentBlock] == null || occupied[currentBlock] == -1L)
       findAvailableBlock();
     int pos = Long.numberOfTrailingZeros(~occupied[currentBlock]);
+    int generation = generations[currentBlock][pos];
     AH.setRelease(slots[currentBlock], pos, obj);
     occupied[currentBlock] |= (1L << pos);
     int index = (currentBlock << BLOCK_SHIFT) | pos;
-    return encode(prefix, stamp, index);
+    return encode(prefix, stamp, generation, index);
   }
 
   /**
@@ -249,7 +256,17 @@ public final class GlobalPool
     {
       return null;
     }
-    return AH.getAcquire(block, elementIdx);
+    Object obj = AH.getAcquire(block, elementIdx);
+    // Read after the object: an occupant added since the handle was
+    // released was stored after its slot's generation advanced.
+    int[][] localGenerations = this.generations;
+    if (blockIdx >= localGenerations.length)
+      return null;
+    int[] generationBlock = localGenerations[blockIdx];
+    if (generationBlock == null
+            || (int) GH.getAcquire(generationBlock, elementIdx) != decodeGeneration(handle))
+      return null;
+    return obj;
   }
 
   /** Package-private test hook - not part of the public contract. */
@@ -318,7 +335,15 @@ public final class GlobalPool
     {
       return;
     }
+    int generation = generations[blockIdx][elementIdx];
+    if (generation != decodeGeneration(handle) || (occupied[blockIdx] & (1L << elementIdx)) == 0)
+    {
+      LOGGER.log(Level.WARNING, "GlobalPool: handle 0x{0} was already released; ignored.",
+              Long.toHexString(handle));
+      return;
+    }
     AH.setRelease(slots[blockIdx], elementIdx, null);
+    GH.setRelease(generations[blockIdx], elementIdx, (generation + 1) & GENERATION_MASK);
     occupied[blockIdx] &= ~(1L << elementIdx);
     currentBlock = Math.min(currentBlock, blockIdx);
   }
@@ -336,8 +361,11 @@ public final class GlobalPool
 
   private void allocateNewBlock()
   {
+    if (((long) (blockCount + 1) << BLOCK_SHIFT) > INDEX_MASK + 1)
+      throw new IllegalStateException("GlobalPool is full");
     if (blockCount >= slots.length)
       realloc(Math.max(1, slots.length * 2));
+    generations[blockCount] = new int[BLOCK_SIZE];
     slots[blockCount] = new Object[BLOCK_SIZE];
     occupied[blockCount] = 0L;
     currentBlock = blockCount;
@@ -350,6 +378,9 @@ public final class GlobalPool
     System.arraycopy(slots, 0, newSlots, 0, slots.length);
     long[] newOccupied = new long[newSize];
     System.arraycopy(occupied, 0, newOccupied, 0, occupied.length);
+    int[][] newGenerations = new int[newSize][];
+    System.arraycopy(generations, 0, newGenerations, 0, generations.length);
+    this.generations = newGenerations;
     // Volatile write publishes the new array to concurrent lock-free
     // readers in get() - occupied is only ever touched under the lock, so
     // it doesn't need volatile.
@@ -392,11 +423,17 @@ public final class GlobalPool
     pool.remove(handle);
   }
 
-  private static long encode(int prefix, int stamp, int index)
+  private static long encode(int prefix, int stamp, int generation, int index)
   {
     return ((prefix & PREFIX_MASK) << PREFIX_SHIFT)
             | ((stamp & STAMP_MASK) << STAMP_SHIFT)
+            | ((long) (generation & GENERATION_MASK) << GENERATION_SHIFT)
             | (index & INDEX_MASK);
+  }
+
+  private static int decodeGeneration(long handle)
+  {
+    return (int) (handle >>> GENERATION_SHIFT) & GENERATION_MASK;
   }
 
   private static int decodePrefix(long handle)
