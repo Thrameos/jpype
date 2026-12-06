@@ -187,6 +187,53 @@ public class MainInterpreterCloseNGTest
     assertEquals(p.exitValue(), 0, text);
   }
 
+  private static final String CHILD_SUB_OTHER_THREAD = String.join("\n",
+          "import org.jpype.*;",
+          "import java.util.concurrent.*;",
+          "import java.util.concurrent.atomic.AtomicReference;",
+          "public class Child {",
+          "  public static void main(String[] args) throws Exception {",
+          "    MainInterpreter.getInstance().start();",
+          "    AtomicReference<Object> made = new AtomicReference<>();",
+          "    CountDownLatch started = new CountDownLatch(1), closed = new CountDownLatch(1);",
+          "    Thread starter = new Thread(() -> {",
+          "      try {",
+          "        SubInterpreter sub = new SubInterpreter();",
+          "        sub.start();",
+          "        new Script(sub).exec(\"import threading\");",
+          "        made.set(sub);",
+          "      } catch (Throwable ex) { made.set(ex); }",
+          "      started.countDown();",
+          "      try { closed.await(); } catch (InterruptedException ex) { }",
+          "    });",
+          "    starter.start();",
+          "    started.await();",
+          "    if (made.get() instanceof Throwable) {",
+          "      Throwable ex = (Throwable) made.get();",
+          "      if (String.valueOf(ex.getMessage()).contains(\"Subinterpreters not supported\")) { System.out.println(\"skip\"); System.exit(0); }",
+          "      throw new RuntimeException(ex);",
+          "    }",
+          "    Thread closer = new Thread(((SubInterpreter) made.get())::close);",
+          "    closer.start();",
+          "    closer.join(30000);",
+          "    System.out.println(closer.isAlive() ? \"close: hung\" : \"close: returned\");",
+          "    System.out.flush();",
+          "    Runtime.getRuntime().halt(0);",
+          "  }",
+          "}",
+          "");
+
+  @Test(timeOut = 120000)
+  public void testCloseSubinterpreterFromAnotherThread() throws Exception
+  {
+    // A subinterpreter that imported threading is closed from a thread
+    // other than the one that started it, which is still alive.
+    String out = runChild(CHILD_SUB_OTHER_THREAD);
+    if (out.contains("skip"))
+      throw new org.testng.SkipException("Subinterpreters not supported");
+    assertTrue(out.contains("close: returned"), out);
+  }
+
   private static final String CHILD_CONCURRENT_SUBS = String.join("\n",
           "import org.jpype.*;",
           "import java.util.*;",

@@ -549,6 +549,39 @@ JNIEXPORT void JNICALL Java_org_jpype_internal_NativeLauncherControl_interactive
 
 extern "C" PyThreadState* _PyThreadState_GetCurrent(void);
 
+#if PY_VERSION_HEX<0x030d0000
+// Before Python 3.13, threading._shutdown() (run by Py_Finalize() and
+// Py_EndInterpreter()) waits for the thread that imported threading in that
+// interpreter - normally the one that started it - to end, unless it is the
+// thread finalizing.  close() may run on another thread while that one is
+// still alive in Java, so finalizing waited forever.  Python 3.13 marks the main thread done
+// whichever thread finalizes; do the same by releasing its lock, which
+// _shutdown() would otherwise wait on.
+static void releaseThreadingMainThread()
+{
+	static const char* code =
+			"import sys\n"
+			"t = sys.modules.get('threading')\n"
+			"if t is not None and t.get_ident() != t.main_thread().ident:\n"
+			"    lock = getattr(t.main_thread(), '_tstate_lock', None)\n"
+			"    if lock is not None and lock.locked():\n"
+			"        lock.release()\n";
+	PyObject* globals = PyDict_New();
+	if (globals == nullptr
+			|| PyDict_SetItemString(globals, "__builtins__", PyEval_GetBuiltins()) < 0)
+	{
+		PyErr_WriteUnraisable(nullptr);
+		Py_XDECREF(globals);
+		return;
+	}
+	PyObject* result = PyRun_String(code, Py_file_input, globals, globals);
+	if (result == nullptr)
+		PyErr_WriteUnraisable(nullptr);
+	Py_XDECREF(result);
+	Py_DECREF(globals);
+}
+#endif
+
 JNIEXPORT void JNICALL Java_org_jpype_internal_NativeLauncherControl_finishSub
 (JNIEnv *env, jclass cls, jlong ctx)
 {
@@ -601,6 +634,10 @@ JNIEXPORT void JNICALL Java_org_jpype_internal_NativeLauncherControl_finishSub
 		// Boot all class references
 		context->detachJVM();
 
+#if PY_VERSION_HEX<0x030d0000
+		releaseThreadingMainThread();
+#endif
+
 		// Note: Py_EndInterpreter will automatically clear modules
 		// initialized in this interpreter (including _jpype)
 		Py_EndInterpreter(tstate);
@@ -626,38 +663,6 @@ JNIEXPORT void JNICALL Java_org_jpype_internal_NativeLauncherControl_finishSub
 #endif
 }
 
-#if PY_VERSION_HEX<0x030d0000
-// Before Python 3.13, threading._shutdown() (run by Py_Finalize()) waits
-// for the thread that imported threading - normally the one that called
-// MainInterpreter.start() - to end, unless it is the thread finalizing.
-// close() may run on another thread while that one is still alive in Java,
-// so finalizing waited forever.  Python 3.13 marks the main thread done
-// whichever thread finalizes; do the same by releasing its lock, which
-// _shutdown() would otherwise wait on.
-static void releaseThreadingMainThread()
-{
-	static const char* code =
-			"import sys\n"
-			"t = sys.modules.get('threading')\n"
-			"if t is not None and t.get_ident() != t.main_thread().ident:\n"
-			"    lock = getattr(t.main_thread(), '_tstate_lock', None)\n"
-			"    if lock is not None and lock.locked():\n"
-			"        lock.release()\n";
-	PyObject* globals = PyDict_New();
-	if (globals == nullptr
-			|| PyDict_SetItemString(globals, "__builtins__", PyEval_GetBuiltins()) < 0)
-	{
-		PyErr_WriteUnraisable(nullptr);
-		Py_XDECREF(globals);
-		return;
-	}
-	PyObject* result = PyRun_String(code, Py_file_input, globals, globals);
-	if (result == nullptr)
-		PyErr_WriteUnraisable(nullptr);
-	Py_XDECREF(result);
-	Py_DECREF(globals);
-}
-#endif
 
 JNIEXPORT void JNICALL Java_org_jpype_internal_NativeLauncherControl_finishMain
 (JNIEnv *env, jclass cls, jlong ctx)
