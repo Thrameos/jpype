@@ -619,3 +619,50 @@ class ArrayPushFromMultiDimTestCase(common.JPypeTestCase):
         # A fresh export, taken after the old one was released, reflects
         # the pushFrom.
         np.testing.assert_array_equal(np.asarray(ja), src)
+
+
+class ArrayPullPushShapeTestCase(common.JPypeTestCase):
+    def setUp(self):
+        common.JPypeTestCase.setUp(self)
+        if not has_numpy:
+            self.skipTest("NumPy not available")
+
+    def testNullRowIsNotRectangular(self):
+        # Below six dimensions collectRectangular finds the null row; above
+        # it the rows are walked one level at a time.
+        for dims in (5, 6, 7):
+            a = JArray(JInt, dims)(2)
+            shape = (2,) + (1,) * (dims - 1)
+            with self.subTest(dims=dims):
+                with self.assertRaises(TypeError):
+                    a.pullTo(np.zeros(shape, dtype=np.int32))
+                with self.assertRaises(TypeError):
+                    a.pushFrom(np.zeros(shape, dtype=np.int32))
+
+    def testNullArray(self):
+        a = JInt[:] @ None
+        with self.assertRaises(ValueError):
+            a.pullTo(np.empty(0, dtype=np.int32))
+        with self.assertRaises(ValueError):
+            a.pushFrom(np.empty(0, dtype=np.int32))
+
+    def testSliceOfMultiDimArray(self):
+        a = JArray.of(np.arange(12, dtype=np.int32).reshape(4, 3))
+        s = a[1:3]
+        dest = np.zeros((2, 3), dtype=np.int32)
+        s.pullTo(dest)
+        np.testing.assert_array_equal(dest, [[3, 4, 5], [6, 7, 8]])
+        s.pushFrom(np.ones((2, 3), np.int32))
+        np.testing.assert_array_equal(np.asarray(a),
+                                      [[0, 1, 2], [1, 1, 1], [1, 1, 1], [9, 10, 11]])
+        with self.assertRaises(ValueError):
+            s.pushFrom(np.ones((4, 3), np.int32))
+        stepped = a[::2]
+        stepped.pushFrom(np.full((2, 3), 7, np.int32))
+        np.testing.assert_array_equal(np.asarray(a)[:, 0], [7, 1, 7, 9])
+
+    def testBooleansFromBytes(self):
+        a = JArray(JBoolean)(3)
+        a.pushFrom(np.array([2, 0, -1], dtype=np.int8))
+        Arrays = jpype.JClass("java.util.Arrays")
+        self.assertTrue(Arrays.equals(a, JArray(JBoolean)([True, False, True])))

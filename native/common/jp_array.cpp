@@ -385,6 +385,10 @@ void pullToRectangular(JPJavaFrame &frame, jarray arr, JPPrimitiveType *pcls, in
 		return;
 	}
 
+	// A null row is not rectangular (collectRectangular reports the
+	// same below depth 5).
+	if (arr == nullptr)
+		JP_RAISE(PyExc_TypeError, "pullTo requires a rectangular primitive array");
 	jsize n = frame.GetArrayLength(arr);
 	if (n != view.shape[0])
 		JP_RAISE(PyExc_ValueError, "mismatched size");
@@ -433,6 +437,10 @@ void pushFromRectangular(JPJavaFrame &frame, jarray arr, JPPrimitiveType *pcls, 
 		return;
 	}
 
+	// A null row is not rectangular (collectRectangular reports the
+	// same below depth 5).
+	if (arr == nullptr)
+		JP_RAISE(PyExc_TypeError, "pushFrom requires a rectangular primitive array");
 	jsize n = frame.GetArrayLength(arr);
 	if (n != view.shape[0])
 		JP_RAISE(PyExc_ValueError, "mismatched size");
@@ -446,11 +454,29 @@ void pushFromRectangular(JPJavaFrame &frame, jarray arr, JPPrimitiveType *pcls, 
 
 } // namespace
 
+// The rows a sliced multi-dimensional array covers, as a new outer array
+// sharing them, so the rectangular copies see only the slice.
+static jarray sliceRows(JPJavaFrame& frame, JPArrayClass* cls, jarray arr,
+		jsize start, jsize step, jsize length)
+{
+	jobjectArray rows = frame.NewObjectArray(length,
+			cls->getComponentType()->getJavaClass(frame), nullptr);
+	for (jsize i = 0; i < length; ++i)
+	{
+		jobject row = frame.GetObjectArrayElement((jobjectArray) arr, start + i * step);
+		frame.SetObjectArrayElement(rows, i, row);
+		frame.DeleteLocalRef(row);
+	}
+	return rows;
+}
+
 void JPArray::pullTo(PyObject* dest)
 {
 	JP_TRACE_IN("JPArray::pullTo");
 	auto *compType = dynamic_cast<JPPrimitiveType*>(m_Class->getComponentType());
 	JPJavaFrame frame = JPJavaFrame::outer(m_Context);
+	if (getJava(frame) == nullptr)
+		JP_RAISE(PyExc_ValueError, "Null array");
 	if (compType == nullptr)
 	{
 		JPPrimitiveType *pcls = m_Class->getMultiArrayLeaf();
@@ -467,7 +493,10 @@ void JPArray::pullTo(PyObject* dest)
 		if (view.itemsize != pcls->getItemSize())
 			JP_RAISE(PyExc_TypeError, "mismatched item size");
 
-		pullToRectangular(frame, getJava(frame), pcls, depth, view);
+		jarray arr = getJava(frame);
+		if (m_Slice)
+			arr = sliceRows(frame, m_Class, arr, m_Start, m_Step, m_Length);
+		pullToRectangular(frame, arr, pcls, depth, view);
 		return;
 	}
 
@@ -505,6 +534,8 @@ void JPArray::pushFrom(PyObject* src)
 	JP_TRACE_IN("JPArray::pushFrom");
 	auto *compType = dynamic_cast<JPPrimitiveType*>(m_Class->getComponentType());
 	JPJavaFrame frame = JPJavaFrame::outer(m_Context);
+	if (getJava(frame) == nullptr)
+		JP_RAISE(PyExc_ValueError, "Null array");
 	if (compType == nullptr)
 	{
 		JPPrimitiveType *pcls = m_Class->getMultiArrayLeaf();
@@ -521,7 +552,10 @@ void JPArray::pushFrom(PyObject* src)
 		if (view.itemsize != pcls->getItemSize())
 			JP_RAISE(PyExc_TypeError, "mismatched item size");
 
-		pushFromRectangular(frame, getJava(frame), pcls, depth, view);
+		jarray arr = getJava(frame);
+		if (m_Slice)
+			arr = sliceRows(frame, m_Class, arr, m_Start, m_Step, m_Length);
+		pushFromRectangular(frame, arr, pcls, depth, view);
 		return;
 	}
 

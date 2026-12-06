@@ -338,6 +338,17 @@ class BufferTestCase(common.JPypeTestCase):
                                 self.assertEqual(list(make()), [1, math.trunc(v), 2])
 
     @common.requireNumpy
+    def testFloatNarrowingOnCast(self):
+        # The explicit cast takes its own 1-D fast path.
+        for jtype in (JInt, JLong, JShort, JByte):
+            with self.subTest(jtype=jtype.__name__):
+                self.assertEqual(list(jtype[:] @ np.array([65.9, -66.2])), [65, -66])
+                with self.assertRaises(ValueError):
+                    jtype[:] @ np.array([1.0, np.nan])
+                with self.assertRaises(OverflowError):
+                    jtype[:] @ np.array([1.0, 1e20])
+
+    @common.requireNumpy
     def testFloatNarrowingChecksEveryDimension(self):
         # A bad value anywhere in a multi-dimensional or non-contiguous
         # source is found; one sliced out of the source is not.

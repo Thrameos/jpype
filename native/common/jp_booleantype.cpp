@@ -304,7 +304,15 @@ void JPBooleanType::setArrayRange(JPJavaFrame& frame, jarray a,
 	{
 		for (Py_ssize_t i = 0; i < length; ++i, index += step)
 		{
-			PyObject *item = PyList_GET_ITEM(sequence, i);
+			// Converting an item can run Python code that changes the
+			// list, so check its size each time and own the item.
+			if (i >= PyList_GET_SIZE(sequence))
+			{
+				PyErr_SetString(PyExc_IndexError, "list index out of range");
+				JP_RAISE_PYTHON();
+			}
+			JPPyObject owner = JPPyObject::use(PyList_GET_ITEM(sequence, i));
+			PyObject *item = owner.get();
 			if (PyBool_Check(item))
 				val[index] = (type_t) (item == Py_True);
 			else

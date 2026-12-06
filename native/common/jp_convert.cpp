@@ -583,6 +583,11 @@ JPRawTransferMode classifyRawTransfer(jconverter converter, JPPrimitiveType* pcl
 		return (converter == nativeHalf) ? RAW_HALF_NATIVE : RAW_HALF_SWAPPED;
 	}
 
+	// '?' and 'b' share a converter, but only a bool buffer is known to
+	// hold just 0 and 1; int8 values go through toZ to become booleans.
+	if (code[0] == 'z' && adj[0] != '?')
+		return RAW_NONE;
+
 	jconverter identity = getConverter(pcls->getBufferFormat(), (int) pcls->getItemSize(), code);
 	if (converter == identity)
 		return RAW_NATIVE;

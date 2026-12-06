@@ -790,6 +790,11 @@ public:
 					JPBufferSource src;
 					if (vstep > 0 && classifyBufferSource(format, (int) view.itemsize, src))
 					{
+						// Floats to an integral type are range-checked here
+						// as on every other buffer path; Java's own cast
+						// would turn NaN into 0 and saturate.
+						char code[2] = {(char) tolower(pcls->getTypeCode()), 0};
+						checkNarrowing(view, code);
 						jobject directBuf = frame.NewDirectByteBuffer(view.buf,
 								(jlong) ((length - 1) * vstep + view.itemsize));
 						jarray out = (jarray) frame.fillFlatFromBuffer(pcls->getTypeCode(),
@@ -1183,8 +1188,50 @@ static bool matchRaggedNode(PyObject *node, int remainingDepth, char typeCode, j
 // One leaf value's worth of encodeRaggedNode's old inline switch, factored
 // out so it can be shared by the list/tuple/generic specialized loops below
 // without tripling this switch.
-static inline void encodeRaggedLeaf(char typeCode, PyObject *item, char *buffer, size_t &offset)
+// matches() sized the buffer from the sequences as they were then; a
+// generic sequence's __len__/__getitem__ can run code that changes them
+// before convert() walks them again, so every write is checked.
+static inline void raggedRoom(size_t offset, size_t n, size_t capacity)
 {
+	if (offset + n > capacity)
+	{
+		PyErr_SetString(PyExc_RuntimeError, "sequence changed size during conversion");
+		JP_RAISE_PYTHON();
+	}
+}
+
+// A list item, owned: code run for another node may shrink the list.
+static JPPyObject raggedListItem(PyObject *node, jlong i)
+{
+	if (i >= PyList_GET_SIZE(node))
+	{
+		PyErr_SetString(PyExc_RuntimeError, "sequence changed size during conversion");
+		JP_RAISE_PYTHON();
+	}
+	return JPPyObject::use(PyList_GET_ITEM(node, i));
+}
+
+static inline size_t raggedLeafSize(char typeCode)
+{
+	switch (typeCode)
+	{
+		case 'J':
+		case 'D':
+			return 8;
+		case 'I':
+		case 'F':
+			return 4;
+		case 'S':
+		case 'C':
+			return 2;
+		default:
+			return 1;
+	}
+}
+
+static inline void encodeRaggedLeaf(char typeCode, PyObject *item, char *buffer, size_t &offset, size_t capacity)
+{
+	raggedRoom(offset, raggedLeafSize(typeCode), capacity);
 	switch (typeCode)
 	{
 		case 'I':
@@ -1262,7 +1309,7 @@ static inline void encodeRaggedLeaf(char typeCode, PyObject *item, char *buffer,
 	}
 }
 
-static void encodeRaggedNode(PyObject *node, int remainingDepth, char typeCode, char *buffer, size_t &offset)
+static void encodeRaggedNode(PyObject *node, int remainingDepth, char typeCode, char *buffer, size_t &offset, size_t capacity)
 {
 	RaggedSeqKind kind = raggedSeqKind(node);
 	jlong length;
@@ -1272,6 +1319,7 @@ static void encodeRaggedNode(PyObject *node, int remainingDepth, char typeCode, 
 		length = PyTuple_GET_SIZE(node);
 	else
 		length = JPPySequence::use(node).size();
+	raggedRoom(offset, sizeof (jint), capacity);
 	*(jint*) (buffer + offset) = (jint) length;
 	offset += sizeof (jint);
 
@@ -1281,11 +1329,14 @@ static void encodeRaggedNode(PyObject *node, int remainingDepth, char typeCode, 
 		{
 			case RaggedSeqKind::LIST:
 				for (jlong i = 0; i < length; i++)
-					encodeRaggedLeaf(typeCode, PyList_GET_ITEM(node, i), buffer, offset);
+				{
+					JPPyObject item = raggedListItem(node, i);
+					encodeRaggedLeaf(typeCode, item.get(), buffer, offset, capacity);
+				}
 				break;
 			case RaggedSeqKind::TUPLE:
 				for (jlong i = 0; i < length; i++)
-					encodeRaggedLeaf(typeCode, PyTuple_GET_ITEM(node, i), buffer, offset);
+					encodeRaggedLeaf(typeCode, PyTuple_GET_ITEM(node, i), buffer, offset, capacity);
 				break;
 			default:
 			{
@@ -1293,7 +1344,7 @@ static void encodeRaggedNode(PyObject *node, int remainingDepth, char typeCode, 
 				for (jlong i = 0; i < length; i++)
 				{
 					JPPyObject item = seq[i];
-					encodeRaggedLeaf(typeCode, item.get(), buffer, offset);
+					encodeRaggedLeaf(typeCode, item.get(), buffer, offset, capacity);
 				}
 			}
 		}
@@ -1311,11 +1362,14 @@ static void encodeRaggedNode(PyObject *node, int remainingDepth, char typeCode, 
 		{
 			case RaggedSeqKind::LIST:
 				for (jlong i = 0; i < length; i++)
-					encodeRaggedNode(PyList_GET_ITEM(node, i), remainingDepth - 1, typeCode, buffer, offset);
+				{
+					JPPyObject item = raggedListItem(node, i);
+					encodeRaggedNode(item.get(), remainingDepth - 1, typeCode, buffer, offset, capacity);
+				}
 				break;
 			case RaggedSeqKind::TUPLE:
 				for (jlong i = 0; i < length; i++)
-					encodeRaggedNode(PyTuple_GET_ITEM(node, i), remainingDepth - 1, typeCode, buffer, offset);
+					encodeRaggedNode(PyTuple_GET_ITEM(node, i), remainingDepth - 1, typeCode, buffer, offset, capacity);
 				break;
 			default:
 			{
@@ -1323,7 +1377,7 @@ static void encodeRaggedNode(PyObject *node, int remainingDepth, char typeCode, 
 				for (jlong i = 0; i < length; i++)
 				{
 					JPPyObject item = seq[i];
-					encodeRaggedNode(item.get(), remainingDepth - 1, typeCode, buffer, offset);
+					encodeRaggedNode(item.get(), remainingDepth - 1, typeCode, buffer, offset, capacity);
 				}
 			}
 		}
@@ -1421,7 +1475,7 @@ public:
 		// resulting jobject local reference below.
 		std::vector<char> buffer(byteCount);
 		size_t offset = 0;
-		encodeRaggedNode(match.object, dims, typeCode, buffer.data(), offset);
+		encodeRaggedNode(match.object, dims, typeCode, buffer.data(), offset, buffer.size());
 
 		jobject directBuf = frame.NewDirectByteBuffer(buffer.data(), (jlong) buffer.size());
 		jvalue res;

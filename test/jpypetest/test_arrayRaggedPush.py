@@ -495,3 +495,24 @@ class ArrayRaggedPushTestCase(common.JPypeTestCase):
     def testFlatMixedIntThenStringRaises(self):
         with self.assertRaises(TypeError):
             JArray(JInt, 1)([1, 2, "x"])
+
+    def testSequenceChangingSizeDuringConversion(self):
+        # The first walk sizes the buffer; a sequence that grows before the
+        # second walk must not write past it.
+        class Row:
+            calls = 0
+
+            def __len__(self):
+                Row.calls += 1
+                return 1 if Row.calls == 1 else 100000
+
+            def __getitem__(self, i):
+                if i >= len(self):
+                    raise IndexError(i)
+                return 7
+        try:
+            r = JArray(JInt, 2) @ [Row()]
+        except RuntimeError:
+            pass
+        else:
+            self.assertEqual([list(x) for x in r], [[7]])

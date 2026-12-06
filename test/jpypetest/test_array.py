@@ -1213,3 +1213,22 @@ class ArrayBoundsTestCase(common.JPypeTestCase):
             JArray.of(np.broadcast_to(np.int32(7), (2**32 + 2,)))
         with self.assertRaises(ValueError):
             JArray.of(np.zeros((2**32 + 1, 0), np.int32))
+
+
+class ArrayFromChangingListTestCase(common.JPypeTestCase):
+
+    def testItemThatEmptiesTheList(self):
+        # Converting an item can run code that changes the list.
+        for jtype, slot, value, filler in ((JDouble, "__float__", 1.0, 2.0),
+                                           (JFloat, "__float__", 1.0, 2.0),
+                                           (JBoolean, "__bool__", True, False),
+                                           (JChar, "__index__", 65, "b")):
+            lst = []
+
+            def clear(self, lst=lst, value=value):
+                lst.clear()
+                return value
+            lst += [type("Item", (), {slot: clear})(), filler, filler]
+            with self.subTest(jtype=jtype.__name__):
+                with self.assertRaises(IndexError):
+                    JArray(jtype)(lst)
