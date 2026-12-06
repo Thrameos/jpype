@@ -126,3 +126,16 @@ class InceptionTestCase(common.JPypeTestCase):
         # test - is completely unaffected by the subinterpreter's creation,
         # use, and teardown: a value computed through Java comes back intact.
         self.assertEqual(jpype.JClass("java.lang.Math").addExact(21, 21), 42)
+
+    def testClassLoaderUsableAfterSubInterpreterClose(self):
+        # Every interpreter shares the one class loader, so closing a
+        # subinterpreter must leave it working for the outer interpreter.
+        import tempfile
+        import pathlib
+        sub = self._startOrSkip()
+        sub.close()
+        with tempfile.TemporaryDirectory() as tmp:
+            (pathlib.Path(tmp) / "inception_probe.txt").write_text("found")
+            jpype.addClassPath(tmp)
+            loader = jpype._jpype.context().getClassLoader()
+            self.assertIsNotNone(loader.getResource("inception_probe.txt"))

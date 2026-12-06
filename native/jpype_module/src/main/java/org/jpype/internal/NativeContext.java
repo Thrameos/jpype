@@ -302,18 +302,12 @@ public class NativeContext
 
   /**
    * Releases what this context still holds once its interpreter has ended:
-   * the Java objects stored for native code and the class loader.
+   * the Java objects stored for native code.  The class loader is shared by
+   * every interpreter in the process, so it stays open.
    */
   public void releaseAfterEnd()
   {
     globalPool.close();
-    try
-    {
-      classLoader.close();
-    } catch (IOException ex)
-    {
-      // ignored
-    }
   }
 
   /**
