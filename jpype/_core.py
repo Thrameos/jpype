@@ -415,8 +415,12 @@ def startJVM(
         raise TypeError('classpath specified twice')
    
     system_class_loader = _getOption(jvm_args, "-Djava.system.class.loader", keep=True) 
-    final_classpath = _expandClassPath(classpath if classpath is not None else (old_cp or _classpath.getClassPath()))
+    # The JVM reads an empty class path element, or an empty class path, as
+    # the current directory: drop empty elements, and give a class path
+    # that adds nothing when there is none.
+    final_classpath = [p for p in _expandClassPath(classpath if classpath is not None else (old_cp or _classpath.getClassPath())) if p]
     cp_string = _classpath._SEP.join(final_classpath)
+    no_classpath = support_lib if support_lib.isascii() else os.devnull
 
     if final_classpath and not cp_string.isascii():
         # https://bugs.openjdk.org/browse/JDK-8079633
@@ -429,11 +433,11 @@ def startJVM(
         extra_jvm_args += [
             '-Djava.system.class.loader=org.jpype.internal.DynamicClassLoader',
             '-Djpype.class.path=%s' % quote(cp_string),
-            '-Djava.class.path=', # Keep CP empty to force our loader
+            f'-Djava.class.path={no_classpath}', # User classes only through our loader
             '-Xshare:off'
         ]
     else:
-        extra_jvm_args.append(f'-Djava.class.path={cp_string}')
+        extra_jvm_args.append(f'-Djava.class.path={cp_string or no_classpath}')
 
     try:
         import locale

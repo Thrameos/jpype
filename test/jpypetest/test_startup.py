@@ -95,6 +95,38 @@ class StartJVMCase(unittest.TestCase):
         )
         assert jpype.JClass('jpype.array.TestArray') is not None
 
+    def _cwdWithClass(self):
+        # A working directory holding a class the class path does not.
+        import shutil
+        import tempfile
+        d = Path(tempfile.mkdtemp())
+        (d / "jpype" / "array").mkdir(parents=True)
+        shutil.copy(cp_p / "jpype" / "array" / "TestArray.class", d / "jpype" / "array")
+        os.chdir(d)
+
+    def _assertCwdNotOnClassPath(self):
+        with self.assertRaises(Exception):
+            jpype.JClass('jpype.array.TestArray')
+        path = str(jpype.JClass('java.lang.System').getProperty('java.class.path'))
+        self.assertNotIn('', path.split(os.pathsep), path)
+
+    def testNoClasspathExcludesCwd(self):
+        self._cwdWithClass()
+        jpype.startJVM(classpath=[])
+        self._assertCwdNotOnClassPath()
+
+    def testEmptyClasspathElementExcludesCwd(self):
+        self._cwdWithClass()
+        jpype.startJVM(classpath=[f"{test_jar}/plus+path&has=special#chars/sample_package.jar", ''])
+        self._assertCwdNotOnClassPath()
+        assert dir(jpype.JPackage('org.jpype.sample_package')) == ['A']
+
+    def testNonASCIIClasspathExcludesCwd(self):
+        self._cwdWithClass()
+        jpype.startJVM(classpath=f"{test_jar}/unicode_à😎/sample_package.jar")
+        self._assertCwdNotOnClassPath()
+        assert dir(jpype.JPackage('org.jpype.sample_package')) == ['A', 'B']
+
     def testClasspathArgDef(self):
         jpype.startJVM('-Djava.class.path=%s' % cp, convertStrings=False)
         assert jpype.JClass('jpype.array.TestArray') is not None
