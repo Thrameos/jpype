@@ -406,8 +406,6 @@ def startJVM(
         native_access = ["ALL-UNNAMED"]
     native_access.append("org.jpype")
     extra_jvm_args.append("--enable-native-access=" + ",".join(dict.fromkeys(native_access)))
-    if os.path.exists("logging.jpype"):
-        extra_jvm_args.append("-Djava.util.logging.config.file=logging.jpype")
 
     # Classpath
     # Retrieve user-defined classpath

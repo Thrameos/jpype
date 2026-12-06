@@ -49,3 +49,22 @@ class LaunchedScriptTestCase(unittest.TestCase):
     def testLazySpi(self):
         out = self._run("launched_script_lazy_spi.py")
         self.assertIn("OK: _lazy_pending was drained after resolution", out)
+
+    def testNoLoggingConfigFromWorkingDirectory(self):
+        # A file named logging.jpype in the working directory is not picked
+        # up as the JVM's logging configuration.
+        import tempfile
+        code = ("import jpype\n"
+                "jpype.startJVM()\n"
+                "mx = jpype.JClass('java.lang.management.ManagementFactory').getRuntimeMXBean()\n"
+                "print([str(a) for a in mx.getInputArguments() if 'logging.config' in str(a)])\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "logging.jpype"), "w") as f:
+                f.write(".level=ALL\n")
+            result = subprocess.run([sys.executable, "-c", code],
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    cwd=tmp, timeout=120)
+        out = result.stdout.decode("utf-8", "replace")
+        err = result.stderr.decode("utf-8", "replace")
+        self.assertEqual(result.returncode, 0, out + err)
+        self.assertEqual(out.strip().splitlines()[-1], "[]", out + err)
