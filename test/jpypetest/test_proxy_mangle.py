@@ -159,6 +159,9 @@ class LazyRegistrationTestCase(common.JPypeTestCase):
         mod = types.ModuleType("jpype_lazy_siblings")
         exec("class Broken: pass\nclass Good: pass\n", mod.__dict__)
         sys.modules[mod.__name__] = mod
+        iface = jpype.JClass("java.util.RandomAccess")
+        missing = object()
+        methods = _jpype._methods.get(iface, missing)
         try:
             _jpype._lazy_pending[mod.__name__] = {
                 "Broken": ("no.such.Interface", "METHODS = {}"),
@@ -172,4 +175,8 @@ class LazyRegistrationTestCase(common.JPypeTestCase):
         finally:
             _jpype._lazy_pending.pop(mod.__name__, None)
             _jpype._concrete.pop(mod.Good, None)
+            if methods is missing:
+                _jpype._methods.pop(iface, None)
+            else:
+                _jpype._methods[iface] = methods
             sys.modules.pop(mod.__name__, None)
