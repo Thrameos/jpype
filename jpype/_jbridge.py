@@ -717,13 +717,6 @@ def initialize():
         except (IndexError, KeyError):
             raise IndexError("Index out of range")
 
-    def _c_remove_object(x, v):
-        try:
-            x.remove(v)
-            return True
-        except ValueError:
-            return False
-
     def _c_set(x, i, v):
         if i<0:
             raise ValueError()
@@ -794,6 +787,7 @@ def initialize():
     }
 
     _PySequenceMethods: MutableMapping[str, Callable] = {
+        ".indexOf": _indexof,
         ".remove": _delitem_return,
         ".set": _setitem_return,
         ".setAny": _setitem_return,
@@ -811,7 +805,6 @@ def initialize():
         ".indexOf": _indexof,
         ".insert": _c_insert_all,
         ".remove": _c_remove_index,
-        ".removeAny": _c_remove_object,
         ".removeAll": _removeall,
         ".retainAll": _retainall,
         ".set": _c_set,

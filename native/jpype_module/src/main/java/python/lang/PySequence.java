@@ -114,6 +114,27 @@ public interface PySequence<T extends PyObject> extends PyCollection<T>, List<T>
   T remove(int index);
 
   /**
+   * Removes the first item equal to an object, in Python's sense of equal.
+   *
+   * <p>
+   * Removes by value even for an {@code Integer}, as {@link List#remove(Object)}
+   * does; {@link #remove(int)} removes by index.</p>
+   *
+   * @param o the object to remove.
+   * @return {@code true} if an item was removed.
+   */
+  @Bypass
+  @Override
+  default boolean remove(Object o)
+  {
+    int index = this.indexOf(o);
+    if (index < 0)
+      return false;
+    builtin().backend.delitemByIndex(this, index);
+    return true;
+  }
+
+  /**
    * Sets an item in the sequence at the specified index.
    *
    * This method is equivalent to Python's `setitem(obj, index, value)`

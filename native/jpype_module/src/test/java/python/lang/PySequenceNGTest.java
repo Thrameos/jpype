@@ -46,6 +46,29 @@ public class PySequenceNGTest extends PyTestHarness
   }
 
   @Test
+  public void testRemoveObjectRemovesValueNotIndex()
+  {
+    // List.remove(Object) removes by value even for an Integer;
+    // remove(int) removes by index.
+    for (String make : new String[]
+    {
+      "__import__('array').array('i', [5, 6, 7, 8, 9, 10, 11])",
+      "__import__('collections').UserList([5, 6, 7, 8, 9, 10, 11])"
+    })
+    {
+      @SuppressWarnings("unchecked")
+      java.util.List<Object> seq = (java.util.List<Object>) context.eval(make);
+      assertTrue(seq.remove((Object) Integer.valueOf(5)), make);
+      assertEquals(seq.toString().replaceAll(".*\\[|\\].*", ""), "6, 7, 8, 9, 10, 11", make);
+      assertFalse(seq.remove((Object) Integer.valueOf(99)), make);
+      assertEquals(seq.indexOf(Integer.valueOf(9)), 3, make);
+      assertEquals(seq.indexOf(Integer.valueOf(99)), -1, make);
+      assertEquals(seq.remove(0).toString(), "6", make);
+      assertEquals(seq.toString().replaceAll(".*\\[|\\].*", ""), "7, 8, 9, 10, 11", make);
+    }
+  }
+
+  @Test
   public void testGetInt()
   {
     PySequence<?> seq = customSequence("[10, 20, 30]");
