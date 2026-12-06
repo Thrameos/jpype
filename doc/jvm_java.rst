@@ -147,11 +147,12 @@ Module search paths
 ~~~~~~~~~~~~~~~~~~~~~
 
 Module paths come from two sources, concatenated: ``python.module.path``
-(set once, when the ``MainInterpreter`` is constructed -- typically used to
-restrict an embedded deployment to a known set of modules) and
+(read once, when the ``MainInterpreter`` is constructed, then available as
+``MainInterpreter.getModulePaths()`` until ``start()``) and
 ``python.config.path`` (typically the probe's dumped ``sys.path``, or your
 own override). Both lists are passed to the native layer and appended to
-``sys.path`` before the interpreter starts running any Python code.
+the ``sys.path`` Python computes before the interpreter starts running any
+Python code. They add to it; the standard library and site-packages stay.
 
 Subinterpreters don't use any of this
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

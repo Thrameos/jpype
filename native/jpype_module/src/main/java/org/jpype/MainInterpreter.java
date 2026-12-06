@@ -272,12 +272,13 @@ public class MainInterpreter implements Interpreter
   }
 
   /**
-   * Returns the list of module paths used by the Python interpreter.
+   * Returns the list of module paths added to the Python interpreter's
+   * search path.
    *
    * <p>
-   * This list can be used to limit the modules available for embedded
-   * applications. If the list is not empty, the default module path will not be
-   * used.</p>
+   * Changes made before {@link #start} take effect.  The paths are appended
+   * to the search path Python computes ({@code sys.path}), which keeps the
+   * standard library and site-packages; they do not replace it.</p>
    *
    * @return The list of module paths.
    */
