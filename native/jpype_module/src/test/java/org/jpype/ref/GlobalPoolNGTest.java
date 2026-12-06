@@ -63,13 +63,13 @@ public class GlobalPoolNGTest
   @Test
   public void testReleasedSlotIsReusedForNextAdd()
   {
-    // The slot is reused; the handle differs only in its generation.
+    // The slot is reused; the handle differs in its code.
     GlobalPool pool = new GlobalPool();
     long first = pool.add(new Object());
     GlobalPool.tryRelease(first);
     Object second = new Object();
     long reused = pool.add(second);
-    assertEquals(reused & ~0xFF00000000L, first & ~0xFF00000000L);
+    assertEquals(reused & 0xFFFFFFFFL, first & 0xFFFFFFFFL);
     assertNotEquals(reused, first);
     assertSame(pool.get(reused), second);
     pool.close();
@@ -132,15 +132,12 @@ public class GlobalPoolNGTest
   }
 
   @Test(timeOut = 30000)
-  public void testStampMismatchAfterPrefixWraparoundIsSafelyDropped()
+  public void testStaleHandleAfterPrefixReuseIsIgnored()
   {
-    // The 16-bit prefix wraps after 65536 pool constructions in this JVM,
-    // so a later, unrelated pool can end up reusing an earlier pool's
-    // prefix. Drive the prefix counter across a real wraparound and confirm
-    // a stale handle from the original owner of that prefix is not
-    // misrouted into the pool that now holds it - the per-pool stamp must
-    // catch the mismatch and safely no-op, not silently corrupt the new
-    // pool's state.
+    // The 8-bit prefix wraps after 255 pools, so a later pool can reuse a
+    // closed pool's prefix.  A stale handle from the closed pool is routed
+    // to the new one, and its code must keep it from touching the new
+    // pool's slot with the same index.
     //
     // The registry is shared with the live interpreter's pool, so this test
     // only ever registers under a prefix nobody else holds, unregisters
@@ -149,22 +146,13 @@ public class GlobalPoolNGTest
     GlobalPool collidedNew = null;
     try
     {
-      for (int prefix = 1; prefix <= 0xFFFF && collidedNew == null; prefix++)
+      for (int prefix = 1; prefix <= 0xFF && collidedNew == null; prefix++)
       {
         GlobalPool.setNextPrefixForTest(prefix);
         GlobalPool collidedOld = new GlobalPool(1L, false);
         assertEquals(collidedOld.prefixForTest(), prefix);
-
-        // Stamps are a 16-bit hash, so two contexts can share one; pick a
-        // context whose stamp actually differs from the old pool's.
-        GlobalPool candidate = null;
-        for (long ctx = 2; candidate == null; ctx++)
-        {
-          GlobalPool.setNextPrefixForTest(prefix + 0x10000);
-          GlobalPool p = new GlobalPool(ctx, false);
-          if (p.stampForTest() != collidedOld.stampForTest())
-            candidate = p;
-        }
+        GlobalPool.setNextPrefixForTest(prefix + 0x100);
+        GlobalPool candidate = new GlobalPool(2L, false);
         assertEquals(candidate.prefixForTest(), prefix, "prefix should wrap");
         if (!candidate.registerIfAbsentForTest())
           continue; // prefix held by a live pool - leave it alone
@@ -173,13 +161,14 @@ public class GlobalPoolNGTest
         long staleHandle = collidedOld.add(new Object());
         Object sentinel = new Object();
         long liveHandleInNewPool = collidedNew.add(sentinel);
-        int blocksBefore = collidedNew.blockCountForTest();
+        assertEquals(liveHandleInNewPool & 0xFFFFFFFFL, staleHandle & 0xFFFFFFFFL,
+                "both pools should have used the same slot");
+        assertNotEquals(liveHandleInNewPool, staleHandle);
 
         // staleHandle's prefix resolves (via the static registry) to
-        // collidedNew, not collidedOld - the stamp must stop it there.
+        // collidedNew, not collidedOld - its code must stop it there.
+        assertNull(collidedNew.get(staleHandle));
         GlobalPool.tryRelease(staleHandle);
-
-        assertEquals(collidedNew.blockCountForTest(), blocksBefore);
         assertSame(collidedNew.get(liveHandleInNewPool), sentinel,
                 "stale handle must not release the new pool's slot");
         assertNotNull(collidedOld.get(staleHandle),
@@ -231,7 +220,7 @@ public class GlobalPoolNGTest
     GlobalPool reuse = null;
     try
     {
-      GlobalPool.setNextPrefixForTest(live.prefixForTest() + 0x10000);
+      GlobalPool.setNextPrefixForTest(live.prefixForTest() + 0x100);
       next = new GlobalPool(2L, true);
       assertNotEquals(next.prefixForTest(), live.prefixForTest());
       assertTrue(live.isRegisteredForTest());

@@ -37,33 +37,25 @@ import java.util.logging.Logger;
  * this pool holds it.</p>
  *
  * <p>
- * Each pool stamps its own prefix - assigned once, at construction, from
- * the static counter below, and recorded in the static registry - into
+ * Each pool puts its own 8-bit prefix - assigned once, at construction,
+ * from the static counter below, and recorded in the static registry - into
  * every handle it mints. {@link #tryRelease} is a static, pool-agnostic
  * entry point that routes purely off that prefix - the one case that
  * needs it is native code (a C++ destructor) releasing a handle with no
  * other live context in hand.</p>
  *
  * <p>
- * The prefix is only 16 bits, so after 65536 pool constructions in one
- * process it wraps and gets reused by a later, unrelated pool. A handle
- * whose prefix now collides with a different pool than the one that
- * actually minted it is a routing error, not a lifetime one (unlike slot
- * reuse above) - it is a real, if rare, possibility, so each pool also
- * stamps a hash of its owning interpreter's native context pointer,
- * computed once at construction, into the handle. {@link #tryRelease}
- * checks the stamp after resolving the prefix; on mismatch it logs and
- * safely drops the request instead of trusting a same-prefix pool that
- * did not actually mint the handle.</p>
- *
- * <p>
- * Freed slots are reused (see {@link #add}/{@link #remove}).  Each slot
- * has an 8-bit generation, advanced when the slot is freed and encoded in
- * every handle, so a handle that was already released - resolved or
- * released again by mistake - names nothing rather than whatever now
- * occupies its old slot.  Each handle is meant to be released exactly
- * once, by its owner's destructor; the generation catches a mistake
- * (except for one that comes back exactly 256 reuses later).</p>
+ * A handle is prefix(8) | code(24) | index(32).  The code is the pool's
+ * 24 bits to guard its handles: each pool runs its own full-period 24-bit
+ * sequence, starting from a hash of its owning interpreter's context, and
+ * every {@link #add} takes the next value and records it in the slot.
+ * {@link #get} and {@link #tryRelease} only act on a handle whose code
+ * matches its slot's, so a handle that was already released names nothing,
+ * whether its slot has since been reused or its prefix now belongs to a
+ * later pool (prefixes are reused once their pool closes).  A stale handle
+ * gets through only when the codes happen to agree, about 1 in 16 million.
+ * Each handle is meant to be released exactly once, by its owner's
+ * destructor; the code catches a mistake.</p>
  *
  * <p>
  * Storage is 64-slot blocks with a {@code long} occupancy bitmask per
@@ -85,14 +77,16 @@ public final class GlobalPool
   static final int BLOCK_SHIFT = 6;
   static final int BLOCK_MASK = 0x3F;
 
-  // A handle is prefix(16) | stamp(8) | generation(8) | index(32).
-  private static final int PREFIX_SHIFT = 48;
-  private static final int STAMP_SHIFT = 40;
-  private static final int GENERATION_SHIFT = 32;
+  // A handle is prefix(8) | code(24) | index(32).
+  private static final int PREFIX_SHIFT = 56;
+  private static final int CODE_SHIFT = 32;
   private static final long INDEX_MASK = 0xFFFFFFFFL;
-  private static final int GENERATION_MASK = 0xFF;
-  private static final long STAMP_MASK = 0xFFL;
-  private static final long PREFIX_MASK = 0xFFFFL;
+  private static final int CODE_MASK = 0xFFFFFF;
+  private static final long PREFIX_MASK = 0xFFL;
+  // Full-period linear congruential sequence modulo 2^24 (c odd, a - 1 a
+  // multiple of 4), the same one org.j2ni.utility.J2Random24 uses.
+  private static final int CODE_MULTIPLIER = 1664525 * 4 + 1;
+  private static final int CODE_INCREMENT = 1013904223;
 
   private static final VarHandle AH = MethodHandles.arrayElementVarHandle(Object[].class);
   private static final VarHandle GH = MethodHandles.arrayElementVarHandle(int[].class);
@@ -102,22 +96,23 @@ public final class GlobalPool
   private static final Map<Integer, GlobalPool> REGISTRY = new ConcurrentHashMap<>();
 
   private final int prefix;
-  private final int stamp;
+  // The last code issued; guarded by this pool's lock.
+  private int code;
 
   // volatile so a growing array (see realloc) is safely published to
   // concurrent lock-free readers in get() without them needing a lock.
   private volatile Object[][] slots;
-  // Each slot's generation, in blocks parallel to slots.  Published before
-  // slots, so a reader that sees a block in slots also sees its generations.
-  private volatile int[][] generations;
+  // Each slot's code, in blocks parallel to slots.  Published before slots,
+  // so a reader that sees a block in slots also sees its codes.
+  private volatile int[][] codes;
   private long[] occupied;
   private int blockCount = 1;
   private int currentBlock = 0;
 
   /**
-   * Constructs a new pool with no real owning interpreter to stamp -
-   * for tests only. Production pools should use {@link #GlobalPool(long)}
-   * so the stamp is actually tied to the owning interpreter's identity.
+   * Constructs a new pool with no real owning interpreter - for tests
+   * only. Production pools should use {@link #GlobalPool(long)} so the
+   * codes start from the owning interpreter's identity.
    */
   public GlobalPool()
   {
@@ -129,9 +124,7 @@ public final class GlobalPool
    * prefix, unique among currently-registered pools.
    *
    * @param contextAddress The owning interpreter's native context
-   * pointer - hashed once, here, into every handle this pool mints, so
-   * {@link #tryRelease} can detect a prefix collision with a since-closed
-   * pool after the 16-bit prefix counter wraps around (see class
+   * pointer, hashed to start this pool's sequence of codes (see class
    * Javadoc).
    */
   public GlobalPool(long contextAddress)
@@ -146,9 +139,9 @@ public final class GlobalPool
    */
   GlobalPool(long contextAddress, boolean register)
   {
-    this.stamp = (int) (mixStamp(contextAddress) & STAMP_MASK);
-    generations = new int[1][];
-    generations[0] = new int[BLOCK_SIZE];
+    this.code = (int) mixSeed(contextAddress) & CODE_MASK;
+    codes = new int[1][];
+    codes[0] = new int[BLOCK_SIZE];
     slots = new Object[1][];
     slots[0] = new Object[BLOCK_SIZE];
     occupied = new long[1];
@@ -157,7 +150,7 @@ public final class GlobalPool
 
   /**
    * Registers pool under the next free prefix.  The prefixes wrap after
-   * 65535 pools; any still held by a pool that hasn't been closed is
+   * 255 pools; any still held by a pool that hasn't been closed is
    * skipped rather than displaced.
    */
   private static int registerPrefix(GlobalPool pool)
@@ -194,7 +187,7 @@ public final class GlobalPool
     // Only this pool's entry: once closed, its prefix may belong to another.
     REGISTRY.remove(prefix, this);
     slots = new Object[0][];
-    generations = new int[0][];
+    codes = new int[0][];
     occupied = new long[0];
     blockCount = 0;
     currentBlock = 0;
@@ -219,11 +212,12 @@ public final class GlobalPool
     if (blockCount == 0 || slots[currentBlock] == null || occupied[currentBlock] == -1L)
       findAvailableBlock();
     int pos = Long.numberOfTrailingZeros(~occupied[currentBlock]);
-    int generation = generations[currentBlock][pos];
+    code = (CODE_MULTIPLIER * code + CODE_INCREMENT) & CODE_MASK;
+    GH.setRelease(codes[currentBlock], pos, code);
     AH.setRelease(slots[currentBlock], pos, obj);
     occupied[currentBlock] |= (1L << pos);
     int index = (currentBlock << BLOCK_SHIFT) | pos;
-    return encode(prefix, stamp, generation, index);
+    return encode(prefix, code, index);
   }
 
   /**
@@ -238,7 +232,7 @@ public final class GlobalPool
    */
   public Object get(long handle)
   {
-    if (decodePrefix(handle) != prefix || decodeStamp(handle) != stamp)
+    if (decodePrefix(handle) != prefix)
     {
       return null;
     }
@@ -257,14 +251,13 @@ public final class GlobalPool
       return null;
     }
     Object obj = AH.getAcquire(block, elementIdx);
-    // Read after the object: an occupant added since the handle was
-    // released was stored after its slot's generation advanced.
-    int[][] localGenerations = this.generations;
-    if (blockIdx >= localGenerations.length)
+    // Read after the object: add() stores a slot's code before its object.
+    int[][] localCodes = this.codes;
+    if (blockIdx >= localCodes.length)
       return null;
-    int[] generationBlock = localGenerations[blockIdx];
-    if (generationBlock == null
-            || (int) GH.getAcquire(generationBlock, elementIdx) != decodeGeneration(handle))
+    int[] codeBlock = localCodes[blockIdx];
+    if (codeBlock == null
+            || (int) GH.getAcquire(codeBlock, elementIdx) != decodeCode(handle))
       return null;
     return obj;
   }
@@ -281,11 +274,6 @@ public final class GlobalPool
     return prefix;
   }
 
-  /** Package-private test hook - not part of the public contract. */
-  int stampForTest()
-  {
-    return stamp;
-  }
 
   /**
    * Package-private test hook: registers this pool only if no other pool
@@ -335,15 +323,14 @@ public final class GlobalPool
     {
       return;
     }
-    int generation = generations[blockIdx][elementIdx];
-    if (generation != decodeGeneration(handle) || (occupied[blockIdx] & (1L << elementIdx)) == 0)
+    if (codes[blockIdx][elementIdx] != decodeCode(handle) || (occupied[blockIdx] & (1L << elementIdx)) == 0)
     {
-      LOGGER.log(Level.WARNING, "GlobalPool: handle 0x{0} was already released; ignored.",
+      LOGGER.log(Level.WARNING, "GlobalPool: handle 0x{0} does not name a live object "
+              + "(already released, or from a closed pool); ignored.",
               Long.toHexString(handle));
       return;
     }
     AH.setRelease(slots[blockIdx], elementIdx, null);
-    GH.setRelease(generations[blockIdx], elementIdx, (generation + 1) & GENERATION_MASK);
     occupied[blockIdx] &= ~(1L << elementIdx);
     currentBlock = Math.min(currentBlock, blockIdx);
   }
@@ -365,7 +352,7 @@ public final class GlobalPool
       throw new IllegalStateException("GlobalPool is full");
     if (blockCount >= slots.length)
       realloc(Math.max(1, slots.length * 2));
-    generations[blockCount] = new int[BLOCK_SIZE];
+    codes[blockCount] = new int[BLOCK_SIZE];
     slots[blockCount] = new Object[BLOCK_SIZE];
     occupied[blockCount] = 0L;
     currentBlock = blockCount;
@@ -378,9 +365,9 @@ public final class GlobalPool
     System.arraycopy(slots, 0, newSlots, 0, slots.length);
     long[] newOccupied = new long[newSize];
     System.arraycopy(occupied, 0, newOccupied, 0, occupied.length);
-    int[][] newGenerations = new int[newSize][];
-    System.arraycopy(generations, 0, newGenerations, 0, generations.length);
-    this.generations = newGenerations;
+    int[][] newCodes = new int[newSize][];
+    System.arraycopy(codes, 0, newCodes, 0, codes.length);
+    this.codes = newCodes;
     // Volatile write publishes the new array to concurrent lock-free
     // readers in get() - occupied is only ever touched under the lock, so
     // it doesn't need volatile.
@@ -396,10 +383,9 @@ public final class GlobalPool
    * already torn down.
    *
    * <p>
-   * Also checks the handle's stamp against the resolved pool's own stamp
-   * before touching anything - a mismatch means the prefix collided with
-   * a pool that did not actually mint this handle (see class Javadoc),
-   * which gets logged and safely dropped rather than acted on.</p>
+   * A handle whose code does not match its slot - already released, or
+   * minted by a closed pool whose prefix was reused - is logged and
+   * ignored (see class Javadoc).</p>
    *
    * @param handle A handle previously returned by some pool's
    * {@link #add}.
@@ -411,39 +397,24 @@ public final class GlobalPool
     {
       return;
     }
-    if (decodeStamp(handle) != pool.stamp)
-    {
-      LOGGER.log(Level.WARNING,
-              "GlobalPool.tryRelease: stamp mismatch for handle 0x{0} - "
-              + "prefix matched a pool that did not mint it (likely prefix "
-              + "wraparound reuse); dropping without releasing anything.",
-              Long.toHexString(handle));
-      return;
-    }
     pool.remove(handle);
   }
 
-  private static long encode(int prefix, int stamp, int generation, int index)
+  private static long encode(int prefix, int code, int index)
   {
     return ((prefix & PREFIX_MASK) << PREFIX_SHIFT)
-            | ((stamp & STAMP_MASK) << STAMP_SHIFT)
-            | ((long) (generation & GENERATION_MASK) << GENERATION_SHIFT)
+            | ((long) (code & CODE_MASK) << CODE_SHIFT)
             | (index & INDEX_MASK);
   }
 
-  private static int decodeGeneration(long handle)
+  private static int decodeCode(long handle)
   {
-    return (int) (handle >>> GENERATION_SHIFT) & GENERATION_MASK;
+    return (int) (handle >>> CODE_SHIFT) & CODE_MASK;
   }
 
   private static int decodePrefix(long handle)
   {
     return (int) ((handle >>> PREFIX_SHIFT) & PREFIX_MASK);
-  }
-
-  private static int decodeStamp(long handle)
-  {
-    return (int) ((handle >>> STAMP_SHIFT) & STAMP_MASK);
   }
 
   private static int decodeIndex(long handle)
@@ -453,12 +424,12 @@ public final class GlobalPool
 
   /**
    * MurmurHash3-style 64-bit finalizer, used to spread a raw context
-   * pointer across all bits before masking down to the stamp's 8 - a
-   * plain {@code Long.hashCode} would leave the low bits of a
-   * sequential/aligned pointer largely unchanged, which is exactly the
-   * part {@link #STAMP_MASK} keeps.
+   * pointer across all bits before masking down to the 24 a pool's codes
+   * start from - a plain {@code Long.hashCode} would leave the low bits of
+   * a sequential/aligned pointer largely unchanged, which is exactly the
+   * part {@link #CODE_MASK} keeps.
    */
-  private static long mixStamp(long x)
+  private static long mixSeed(long x)
   {
     x ^= x >>> 33;
     x *= 0xff51afd7ed558ccdL;
