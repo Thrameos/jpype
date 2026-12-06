@@ -575,8 +575,8 @@ class TestPyBuiltInSuite(common.JPypeTestCase):
 
     def testEveryAbstractMethodIsMapped(self):
         # A Java call to an abstract method with no Python function behind
-        # it fails with NoSuchMethodError, so each must be mapped.  equals
-        # and hashCode are left out here.
+        # it fails with NoSuchMethodError, so each must be mapped.  The
+        # Object methods (and builtin) are dispatched apart from the tables.
         import array
         import collections
         Modifier = JClass("java.lang.reflect.Modifier")

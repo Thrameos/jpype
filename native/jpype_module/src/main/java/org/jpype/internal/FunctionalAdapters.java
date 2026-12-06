@@ -137,5 +137,28 @@ public class FunctionalAdapters
     {
       return setter.apply(key, newValue);
     }
+
+    // Map.Entry's contract, so entries of a Python mapping compare and hash
+    // like any other map's.
+    @Override
+    public boolean equals(Object o)
+    {
+      if (!(o instanceof Map.Entry))
+        return false;
+      Map.Entry<?, ?> e = (Map.Entry<?, ?>) o;
+      return java.util.Objects.equals(key, e.getKey()) && java.util.Objects.equals(value, e.getValue());
+    }
+
+    @Override
+    public int hashCode()
+    {
+      return java.util.Objects.hashCode(key) ^ java.util.Objects.hashCode(value);
+    }
+
+    @Override
+    public String toString()
+    {
+      return key + "=" + value;
+    }
   }
 }

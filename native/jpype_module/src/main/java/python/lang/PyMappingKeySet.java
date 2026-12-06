@@ -15,6 +15,7 @@
  */
 package python.lang;
 
+import java.util.AbstractSet;
 import java.util.Collection;
 import java.util.Iterator;
 import java.util.Set;
@@ -66,7 +67,7 @@ import java.util.Set;
  * @see PyMapping
  * @see Set
  */
-public class PyMappingKeySet<K extends PyObject, V extends PyObject> implements Set<K>
+public class PyMappingKeySet<K extends PyObject, V extends PyObject> extends AbstractSet<K> implements Set<K>
 {
 
   private final PyBuiltIn builtin;

@@ -8,6 +8,7 @@ import org.jpype.internal.NativeContext;
 import org.jpype.internal.VirtualThreads;
 import python.lang.PyBuiltIn;
 import python.lang.PyKwArgs;
+import python.lang.PyObject;
 
 public class ProxyInstance implements InvocationHandler
 {
@@ -52,6 +53,14 @@ public class ProxyInstance implements InvocationHandler
 
   private Object invokeEntered(Object proxy, Method method, Object[] args) throws Throwable
   {
+    // equals and hashCode keep Java's contracts for Python objects; a
+    // user's own proxy (not a PyObject) decides them itself.
+    if (method.getDeclaringClass() == Object.class && proxy instanceof PyObject)
+    {
+      Object result = ObjectContract.invoke(proxy, method.getName(), args);
+      if (result != ObjectContract.PYTHON)
+        return result;
+    }
     MethodDescriptor md = type.getMethodDescriptor(method);
     if (md.bypass)
       return md.defaultHandler.bindTo(proxy).invokeWithArguments(args);

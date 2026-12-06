@@ -415,17 +415,24 @@ def initialize():
             v -= 0x100000000
         return v
 
+    # Lists, sets and maps follow Java's equals and hashCode in Java
+    # (org.jpype.proxy.ObjectContract); these serve other Python objects.
     def _hash(x):
         try:
             h = hash(x)
-            return _to_java_int32(h ^ (h >> 32))
         except TypeError:
-            # Fallback to id(x) which is basically the pointer address
-            ptr = id(x)
-            return _to_java_int32(ptr ^ (ptr >> 32))
+            # Unhashable: one value for all, as equal objects must hash
+            # alike and an identity hash would not.
+            return 0
+        return _to_java_int32(h ^ (h >> 32))
 
-    def _equals(x,y):
-        return x == y
+    def _equals(x, y):
+        try:
+            return bool(x == y)
+        except Exception:
+            # == that gives no truth value (a numpy array): equal only to
+            # itself, which keeps equals reflexive and never throwing.
+            return x is y
 
     # equals/hashCode/toString are never mangled, even on a mangle-eligible
     # interface: java.lang.reflect.Proxy special-cases these three and
