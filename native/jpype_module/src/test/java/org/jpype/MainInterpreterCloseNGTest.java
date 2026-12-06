@@ -517,6 +517,89 @@ public class MainInterpreterCloseNGTest
     assertTrue(out.contains("closed"), out);
   }
 
+  private static final String CHILD_PYTHON_THREAD_CLOSE = String.join("\n",
+          "import org.jpype.*;",
+          "public class Child {",
+          "  public static void main(String[] args) throws Exception {",
+          "    MainInterpreter main = MainInterpreter.getInstance();",
+          "    main.start();",
+          "    Script script = new Script(main);",
+          "    script.exec(\"import jpype, threading, time\\n\"",
+          "        + \"def attempt(label, delay):\\n\"",
+          "        + \"    time.sleep(delay)\\n\"",
+          "        + \"    try:\\n\"",
+          "        + \"        jpype.JClass('org.jpype.MainInterpreter').getInstance().close()\\n\"",
+          "        + \"        print(label + ': closed', flush=True)\\n\"",
+          "        + \"    except Exception as e:\\n\"",
+          "        + \"        print(label + ': ' + str(e), flush=True)\\n\"",
+          "        + \"t = threading.Thread(target=attempt, args=('idle', 0))\\n\"",
+          "        + \"t.start()\\n\"",
+          "        + \"t.join()\\n\");",
+          "    System.out.println(\"alive: \" + script.eval(\"2 + 2\"));",
+          "    // Still sleeping when close() runs, so finalizing waits for it.",
+          "    script.exec(\"threading.Thread(target=attempt, args=('finalizing', 1)).start()\\n\");",
+          "    main.close();",
+          "    System.out.println(\"closed\");",
+          "  }",
+          "}",
+          "");
+
+  @Test(timeOut = 120000)
+  public void testCloseFromPythonThreadIsRefused() throws Exception
+  {
+    // A thread Python started is running in the interpreter, as a call
+    // from Java is: closing from it is refused, also while finalizing
+    // waits for that thread to end.
+    String out = runChild(CHILD_PYTHON_THREAD_CLOSE);
+    assertTrue(out.contains("idle: java.lang.IllegalStateException: Python interpreter cannot be closed from a call running in it"), out);
+    assertTrue(out.contains("alive: 4"), out);
+    assertTrue(out.contains("finalizing: java.lang.IllegalStateException: Python interpreter cannot be closed from a call running in it"), out);
+    assertTrue(out.contains("closed"), out);
+  }
+
+  private static final String CHILD_ATEXIT_USES_JAVA = String.join("\n",
+          "import org.jpype.*;",
+          "public class Child {",
+          "  static final String ATEXIT = \"import atexit, jpype\\n\"",
+          "      + \"def late():\\n\"",
+          "      + \"    try:\\n\"",
+          "      + \"        print(LABEL + ' atexit:', jpype.JClass(CLASS)().size(), flush=True)\\n\"",
+          "      + \"    except BaseException as e:\\n\"",
+          "      + \"        print(LABEL + ' atexit failed:', type(e).__name__, e, flush=True)\\n\"",
+          "      + \"atexit.register(late)\\n\";",
+          "  public static void main(String[] args) throws Exception {",
+          "    MainInterpreter main = MainInterpreter.getInstance();",
+          "    main.start();",
+          "    new Script(main).exec(\"LABEL = 'main'\\nCLASS = 'java.util.concurrent.ConcurrentSkipListSet'\\n\" + ATEXIT);",
+          "    // An executor left open: its workers stop when Python exits.",
+          "    new Script(main).exec(\"from concurrent.futures import ThreadPoolExecutor\\npool = ThreadPoolExecutor(2)\\npool.submit(int).result()\\n\");",
+          "    SubInterpreter sub = new SubInterpreter();",
+          "    try {",
+          "      sub.start();",
+          "      new Script(sub).exec(\"LABEL = 'sub'\\nCLASS = 'java.util.concurrent.ConcurrentLinkedDeque'\\n\" + ATEXIT);",
+          "      sub.close();",
+          "    } catch (RuntimeException ex) {",
+          "      if (!String.valueOf(ex.getMessage()).contains(\"Subinterpreters not supported\")) throw ex;",
+          "      System.out.println(\"skip\");",
+          "    }",
+          "    main.close();",
+          "    System.out.println(\"closed\");",
+          "  }",
+          "}",
+          "");
+
+  @Test(timeOut = 120000)
+  public void testAtexitMayUseJava() throws Exception
+  {
+    // Python's atexit functions run before Java is detached, so they may
+    // use Java, including a class not used before.
+    String out = runChild(CHILD_ATEXIT_USES_JAVA);
+    assertTrue(out.contains("main atexit: 0"), out);
+    if (!out.contains("skip"))
+      assertTrue(out.contains("sub atexit: 0"), out);
+    assertTrue(out.contains("closed"), out);
+  }
+
   private static final String CHILD_MAIN_CALL_IN_SUB_CALL = String.join("\n",
           "import org.jpype.*;",
           "public class Child {",

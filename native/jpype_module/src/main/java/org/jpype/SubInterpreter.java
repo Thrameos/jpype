@@ -50,7 +50,7 @@ public class SubInterpreter implements Interpreter
   private Backend backend;
   private Installer installer;
   private PyBuiltIn builtin;
-  private boolean terminated = false;
+  private volatile boolean terminated = false;
 
   // Subinterpreters started and not yet closed; MainInterpreter.close()
   // closes them first, since Python can't finalize while any remain.
@@ -280,11 +280,10 @@ public class SubInterpreter implements Interpreter
         LOGGER.severe("Calls into the subinterpreter did not return in time; leaving it open.");
         return;
       }
-      synchronized (this)
-      {
-        if (!terminated)
-          closeQuiesced();
-      }
+      // Not under this object's lock: ending it waits for Python's own
+      // threads, which must still be able to reach close() and be refused.
+      if (!terminated)
+        closeQuiesced();
     } finally
     {
       closeLock.unlock();
@@ -298,10 +297,11 @@ public class SubInterpreter implements Interpreter
     // The reference queue thread and the JVM shutdown hook both call into
     // the native context, which ending the interpreter frees.
     this.context.detach();
-    this.context.releaseNativeClasses();
+    // Python's own exit steps run first, with Java still usable; the native
+    // class wrappers are released after them.
     NativeLauncherControl.finishSub(this.context.address());
     this.context.releaseAfterEnd();
-    backend = null;
     terminated = true;
+    backend = null;
   }
 }

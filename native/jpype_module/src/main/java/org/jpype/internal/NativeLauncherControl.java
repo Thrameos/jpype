@@ -83,4 +83,14 @@ public class NativeLauncherControl
    */
   public native static boolean isGilHeld();
 
+  /**
+   * Whether the calling thread is running Python code in the interpreter
+   * of the context: a thread Python started, or Python code that called
+   * Java on this thread.
+   *
+   * @param context the native context address.
+   * @return true if it is.
+   */
+  public native static boolean isRunningPython(long context);
+
 }

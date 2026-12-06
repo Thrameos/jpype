@@ -82,12 +82,8 @@ static void convertException(JNIEnv *env, JPBaseError& ex)
 	}
 }
 
-#if PY_VERSION_HEX>=0x030c0000
-// Tear down a subinterpreter whose startup failed after
-// Py_NewInterpreterFromConfig() succeeded.  tstate must be the current
-// thread state; the calling thread is left detached.  The Java exception describing the failure is set aside while
-// the interpreter is finalized (teardown may release Java references) and
-// rethrown afterwards.
+// Calls a no-argument method of the Java side of a context, ignoring a
+// failure: used while tearing the context down.
 static void callContext(JNIEnv *env, jobject javaContext, const char* method)
 {
 	jclass cls = env->GetObjectClass(javaContext);
@@ -98,6 +94,12 @@ static void callContext(JNIEnv *env, jobject javaContext, const char* method)
 	env->DeleteLocalRef(cls);
 }
 
+#if PY_VERSION_HEX>=0x030c0000
+// Tear down a subinterpreter whose startup failed after
+// Py_NewInterpreterFromConfig() succeeded.  tstate must be the current
+// thread state; the calling thread is left detached.  The Java exception describing the failure is set aside while
+// the interpreter is finalized (teardown may release Java references) and
+// rethrown afterwards.
 static void abortSubInterpreter(JNIEnv *env, PyThreadState *tstate, PyThreadState *bound)
 {
 	jthrowable pending = env->ExceptionOccurred();
@@ -627,6 +629,61 @@ static void releaseThreadingMainThread()
 }
 #endif
 
+// The first things ending an interpreter does, done while Java is still
+// attached: wait for its non-daemon threads, then run its atexit
+// functions.  Python code in either may use Java, as it may when Python
+// hosts the JVM; ending the interpreter then finds both done.  No Java
+// class may be created after, so the native class wrappers are released
+// here.  The calling thread is attached to the interpreter.
+static void runPythonExit(JNIEnv *env, JPContext *context)
+{
+#if PY_VERSION_HEX<0x030d0000
+	releaseThreadingMainThread();
+#endif
+	// threading._shutdown() itself is left to the interpreter's end: in a
+	// subinterpreter a second call fails on the thread that started it.
+	// This does what it does first: run threading's own exit hooks (which
+	// tell executor workers to stop), then wait for the non-daemon threads
+	// other than this one and the main thread.
+	static const char* code =
+			"import sys, atexit\n"
+			"t = sys.modules.get('threading')\n"
+			"if t is not None:\n"
+			"    hooks = getattr(t, '_threading_atexits', None)\n"
+			"    if hooks:\n"
+			"        for hook in reversed(hooks):\n"
+			"            hook()\n"
+			"        hooks.clear()\n"
+			"    me = t.current_thread()\n"
+			"    main = t.main_thread()\n"
+			"    while True:\n"
+			"        rest = [x for x in t.enumerate() if x is not me and x is not main and not x.daemon]\n"
+			"        if not rest:\n"
+			"            break\n"
+			"        for x in rest:\n"
+			"            x.join()\n"
+			"atexit._run_exitfuncs()\n";
+	PyObject* globals = PyDict_New();
+	if (globals != nullptr
+			&& PyDict_SetItemString(globals, "__builtins__", PyEval_GetBuiltins()) == 0)
+	{
+		PyObject* result = PyRun_String(code, Py_file_input, globals, globals);
+		if (result == nullptr)
+			PyErr_WriteUnraisable(nullptr);
+		Py_XDECREF(result);
+	} else
+		PyErr_WriteUnraisable(nullptr);
+	Py_XDECREF(globals);
+
+	jobject javaContext = context->getJavaContext();
+	if (javaContext != nullptr)
+	{
+		PyThreadState* ts = PyEval_SaveThread();
+		callContext(env, javaContext, "releaseNativeClasses");
+		PyEval_RestoreThread(ts);
+	}
+}
+
 JNIEXPORT void JNICALL Java_org_jpype_internal_NativeLauncherControl_finishSub
 (JNIEnv *env, jclass cls, jlong ctx)
 {
@@ -670,6 +727,8 @@ JNIEXPORT void JNICALL Java_org_jpype_internal_NativeLauncherControl_finishSub
 
 	try
 	{
+		runPythonExit(env, context);
+
 		// Mark interpreter as shutting down - prevents JPPyCallAcquire from trying to acquire GIL
 		st->is_shutting_down = true;
 
@@ -678,10 +737,6 @@ JNIEXPORT void JNICALL Java_org_jpype_internal_NativeLauncherControl_finishSub
 
 		// Boot all class references
 		context->detachJVM();
-
-#if PY_VERSION_HEX<0x030d0000
-		releaseThreadingMainThread();
-#endif
 
 		// Note: Py_EndInterpreter will automatically clear modules
 		// initialized in this interpreter (including _jpype)
@@ -716,6 +771,7 @@ JNIEXPORT void JNICALL Java_org_jpype_internal_NativeLauncherControl_finishMain
 	PyGILState_STATE gstate = PyGILState_Ensure();
 	try
 	{
+		runPythonExit(env, context);
 		// Mark interpreter as shutting down - prevents JPPyCallAcquire from trying to acquire GIL
 		context->modulestate->is_shutting_down = true;
 		context->detachJVM();
@@ -732,10 +788,42 @@ JNIEXPORT void JNICALL Java_org_jpype_internal_NativeLauncherControl_finishMain
 		PyGILState_Release(gstate);
 		return;
 	}
-#if PY_VERSION_HEX<0x030d0000
-	releaseThreadingMainThread();
-#endif
 	Py_Finalize();
+}
+
+// Whether the calling thread is running Python code in the context's
+// interpreter: a thread Python started, or Python code that called Java on
+// this thread.  Closing that interpreter from it would wait for itself.
+JNIEXPORT jboolean JNICALL Java_org_jpype_internal_NativeLauncherControl_isRunningPython
+(JNIEnv *env, jclass cls, jlong ctx)
+{
+	auto* context = (JPContext*) ctx;
+	if (context == nullptr)
+		return JNI_FALSE;
+#if PY_VERSION_HEX>=0x030c0000
+	PyInterpreterState* interp = context->modulestate->interp_state;
+	PyThreadState* current = _PyThreadState_GetCurrent();
+#else
+	PyInterpreterState* interp = PyInterpreterState_Main();
+	PyThreadState* current = _PyThreadState_UncheckedGet();
+#endif
+	if (current != nullptr)
+		return (current->interp == interp && PyEval_GetFrame() != nullptr) ? JNI_TRUE : JNI_FALSE;
+	// Python code calling Java released the GIL, leaving this thread's own
+	// thread state bound but detached; attach it to look at its frames.
+	PyThreadState* bound = PyGILState_GetThisThreadState();
+	if (bound == nullptr || bound->interp != interp)
+		return JNI_FALSE;
+#if PY_VERSION_HEX>=0x030d0000
+	if (Py_IsFinalizing())
+#else
+	if (_Py_IsFinalizing())
+#endif
+		return JNI_FALSE;
+	PyEval_RestoreThread(bound);
+	bool running = PyEval_GetFrame() != nullptr;
+	PyEval_SaveThread();
+	return running ? JNI_TRUE : JNI_FALSE;
 }
 
 // Reports whether the calling thread currently holds the GIL. Callable from

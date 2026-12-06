@@ -83,7 +83,7 @@ public class MainInterpreter implements Interpreter
   private boolean active = false;
   private PyBuiltIn builtin;
   private NativeContext context;
-  private boolean terminated = false;
+  private volatile boolean terminated = false;
 
   /**
    * Locates, probes, and loads the Python environment this interpreter runs.
@@ -98,7 +98,7 @@ public class MainInterpreter implements Interpreter
   /**
    * The backend used to interact with Python.
    */
-  static Backend backend = null;
+  static volatile Backend backend = null;
 
   /**
    * The SPI installer implemented by {@code _jbridge.py}. See
@@ -548,7 +548,9 @@ public class MainInterpreter implements Interpreter
         sub.close(waitMillis);
       // Shutdown hooks registered from Python may still call Python.
       ctx.runShutdownHooks();
-      if (!ctx.quiesce(waitMillis))
+      // A call whose thread is exiting the JVM (Python code called
+      // System.exit()) never returns; Python is finalized without it.
+      if (!ctx.quiesce(waitMillis, true))
       {
         LOGGER.severe("Calls into Python did not return in time; exiting without finalizing Python.");
         return;
@@ -564,11 +566,10 @@ public class MainInterpreter implements Interpreter
         LOGGER.severe("A subinterpreter could not be closed; exiting without finalizing Python.");
         return;
       }
-      synchronized (this)
-      {
-        if (!terminated)
-          closeQuiesced();
-      }
+      // Not under this object's lock: finalizing waits for Python's own
+      // threads, which must still be able to reach close() and be refused.
+      if (!terminated)
+        closeQuiesced();
     } finally
     {
       closeLock.unlock();
@@ -606,11 +607,12 @@ public class MainInterpreter implements Interpreter
       Thread.currentThread().interrupt();
     }
 
-    this.context.releaseNativeClasses();
+    // Python's own exit steps run first, with Java still usable; the native
+    // class wrappers are released after them.
     NativeLauncherControl.finishMain(this.context.address());
     this.context.releaseAfterEnd();
-    backend = null;
     terminated = true;
+    backend = null;
   }
 
 //<editor-fold desc="internal" defaultstate="collapsed">

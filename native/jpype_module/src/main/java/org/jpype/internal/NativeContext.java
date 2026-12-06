@@ -549,7 +549,44 @@ public class NativeContext
   // that is in progress can finish.
   private static final int CLOSING = 1 << 30;
   private final AtomicInteger calls = new AtomicInteger();
-  private final ThreadLocal<int[]> callDepth = ThreadLocal.withInitial(() -> new int[1]);
+  private final ThreadLocal<int[]> callDepth = ThreadLocal.withInitial(this::newCallDepth);
+  // Each thread's depth, so closing at JVM exit can see which calls belong
+  // to a thread that is exiting the JVM.
+  private final java.util.Map<Thread, int[]> callDepths
+          = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
+  private int[] newCallDepth()
+  {
+    int[] depth = new int[1];
+    callDepths.put(Thread.currentThread(), depth);
+    return depth;
+  }
+
+  // Calls held by threads blocked in System.exit(), which never return.
+  private int callsOfExitingThreads()
+  {
+    int n = 0;
+    synchronized (callDepths)
+    {
+      for (java.util.Map.Entry<Thread, int[]> e : callDepths.entrySet())
+      {
+        int depth = e.getValue()[0];
+        if (depth > 0 && isExiting(e.getKey()))
+          n += depth;
+      }
+    }
+    return n;
+  }
+
+  private static boolean isExiting(Thread thread)
+  {
+    for (StackTraceElement frame : thread.getStackTrace())
+    {
+      if (frame.getClassName().equals("java.lang.Shutdown") && frame.getMethodName().equals("exit"))
+        return true;
+    }
+    return false;
+  }
 
   /**
    * Records a call from Java into this interpreter; every successful
@@ -590,14 +627,15 @@ public class NativeContext
   }
 
   /**
-   * Checks that the calling thread is not inside a call into this
-   * interpreter, which could not wait for the interpreter to close.
+   * Checks that the calling thread is not running code in this
+   * interpreter, which could not wait for the interpreter to close: inside
+   * a call from Java, or a thread Python started.
    *
    * @throws IllegalStateException if it is.
    */
   public void checkNotInCall()
   {
-    if (callDepth.get()[0] != 0)
+    if (callDepth.get()[0] != 0 || NativeLauncherControl.isRunningPython(contextAddress))
       throw new IllegalStateException("Python interpreter cannot be closed from a call running in it");
   }
 
@@ -623,6 +661,23 @@ public class NativeContext
    */
   public boolean quiesce(long timeoutMillis)
   {
+    return quiesce(timeoutMillis, false);
+  }
+
+  /**
+   * As {@link #quiesce(long)}, optionally not waiting for calls whose
+   * thread is blocked in {@link System#exit}: they never return.  Python
+   * may be finalized with such a call still in progress, as with a daemon
+   * thread; a subinterpreter may not end with one.
+   *
+   * @param timeoutMillis how long to wait, or 0 to wait until the calls
+   * return.
+   * @param skipExiting whether to not wait for threads exiting the JVM.
+   * @return true if no other calls are in progress, false if the time ran
+   * out.
+   */
+  public boolean quiesce(long timeoutMillis, boolean skipExiting)
+  {
     checkNotInCall();
     calls.getAndUpdate(v -> v | CLOSING);
     long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
@@ -633,6 +688,8 @@ public class NativeContext
       {
         while (calls.get() != CLOSING)
         {
+          if (skipExiting && (calls.get() & ~CLOSING) <= callsOfExitingThreads())
+            return true;
           long wait = 0;
           if (timeoutMillis > 0)
           {
@@ -640,6 +697,10 @@ public class NativeContext
             if (wait <= 0)
               return false;
           }
+          // A thread may start exiting the JVM while this waits; that
+          // wakes nothing, so look again from time to time.
+          if (skipExiting && (wait == 0 || wait > 100))
+            wait = 100;
           try
           {
             calls.wait(wait);
