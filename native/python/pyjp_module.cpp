@@ -1105,6 +1105,10 @@ void PyJPModule_installGC(PyObject* module)
 {
 	// Get the Python garbage collector
 	JPPyObject gc = JPPyObject::call(PyImport_ImportModule("gc"));
+#if defined(PYPY_VERSION)
+	if (!PyObject_HasAttrString(gc.get(), "callbacks"))
+		return;
+#endif
 
 	// Find the callbacks
 	JPPyObject callbacks = JPPyObject::call(PyObject_GetAttrString(gc.get(), "callbacks"));

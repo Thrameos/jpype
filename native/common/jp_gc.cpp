@@ -159,6 +159,11 @@ void JPGarbageCollection::init(JPJavaFrame& frame)
 	JPPyObject gc = JPPyObject::call(PyImport_ImportModule("gc"));
 	python_gc = gc.keep();
 
+#if defined(PYPY_VERSION)
+	// PyPy has gc.hooks instead of gc.callbacks; the GC link is not hooked up.
+	if (PyObject_HasAttrString(python_gc, "callbacks"))
+#endif
+	{
 	// Find the callbacks
 	JPPyObject callbacks = JPPyObject::call(PyObject_GetAttrString(python_gc, "callbacks"));
 
@@ -171,6 +176,7 @@ void JPGarbageCollection::init(JPJavaFrame& frame)
 	{
 		PyList_Append(callbacks.get(), collect.get());
 		JP_PY_CHECK();
+	}
 	}
 
 	// Get the Java System gc so we can trigger

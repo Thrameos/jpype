@@ -1443,7 +1443,10 @@ static PyType_Slot classSlots[] = {
 	{ Py_tp_traverse, (void*) PyJPClass_traverse},
 	{ Py_tp_clear, (void*) PyJPClass_clear},
 	{ Py_tp_repr, (void*) PyJPClass_repr},
+#if !defined(PYPY_VERSION)
+	// Python-level on PyPy; see PyJPClass_initType.
 	{ Py_tp_getattro, (void*) PyJPClass_getattro},
+#endif
 	{ Py_tp_setattro, (void*) PyJPClass_setattro},
 	{ Py_tp_methods, (void*) classMethods},
 	{ Py_tp_getset, (void*) classGetSets},
@@ -1472,9 +1475,52 @@ void PyJPClass_initType(PyObject* module)
 	PyJPClass_Type = (PyTypeObject*) PyType_FromSpecWithBases(&classSpec, bases.get());
 	JP_PY_CHECK();
 #if defined(PYPY_VERSION)
-	// No custom mro on PyPy: it segfaults when it validates a custom mro
-	// through _JClass's C getattro on a class it is still creating, so PyPy
-	// uses C3 instead of PyJPClass_mro.
+	{
+		// PyPy segfaults when it calls a C slot or C method of _JClass on a
+		// class it is still creating.  A custom mro is called there, and PyPy
+		// then checks it through the metatype's getattro, so both are Python
+		// functions on PyPy, with the logic of PyJPClass_mro and
+		// PyJPClass_getattro.
+		static const char *src =
+				"_get = type.__getattribute__\n"
+				"def mro(cls):\n"
+				"    bases = [cls]\n"
+				"    i = 0\n"
+				"    while i < len(bases):\n"
+				"        for b in _get(bases[i], '__bases__'):\n"
+				"            if not any(x is b for x in bases):\n"
+				"                bases.append(b)\n"
+				"        i += 1\n"
+				"    out = []\n"
+				"    while bases:\n"
+				"        front = bases.pop(0)\n"
+				"        for other in bases:\n"
+				"            if any(front is x for x in _get(other, '__bases__')):\n"
+				"                bases.append(front)\n"
+				"                front = None\n"
+				"                break\n"
+				"        if front is not None:\n"
+				"            out.append(front)\n"
+				"            nxt = _get(front, '__base__')\n"
+				"            if nxt is not None:\n"
+				"                bases = [x for x in bases if x is not nxt]\n"
+				"                bases.insert(0, nxt)\n"
+				"    return tuple(out)\n"
+				"def __getattribute__(cls, name):\n"
+				"    attr = _get(cls, name)\n"
+				"    if name[:1] == '_' or not isinstance(attr, property):\n"
+				"        return attr\n"
+				"    raise AttributeError(\"Field '%s' is static\" % name)\n";
+		JPPyObject globals = JPPyObject::call(PyDict_New());
+		PyDict_SetItemString(globals.get(), "__builtins__", PyEval_GetBuiltins());
+		JPPyObject res = JPPyObject::call(PyRun_String(src, Py_file_input, globals.get(), globals.get()));
+		for (const char *fn_name : {"mro", "__getattribute__"})
+		{
+			PyObject *fn = PyDict_GetItemString(globals.get(), fn_name);
+			if (fn == nullptr || PyObject_SetAttrString((PyObject*) PyJPClass_Type, fn_name, fn) < 0)
+				JP_RAISE_PYTHON();
+		}
+	}
 #endif
 
 	PyObject *doc = PyJP_NewUnboundSafeGetSet((getter) PyJPClass_getDoc, (setter) PyJPClass_setDoc);
@@ -1609,6 +1655,19 @@ JPPyObject PyJPClass_getBases(JPJavaFrame &frame, JPClass* cls)
 	// Pack into a tuple
 	JPPyObject result = JPPyObject::call(PyList_New(count));
 	unsigned int i = 0;
+#if defined(PYPY_VERSION)
+	// PyPy checks that the bases are C3-consistent even when the metaclass
+	// has its own mro, and it rejects interfaces listed before a superclass
+	// that implements them.  Put the superclass first.
+	if (super != nullptr)
+	{
+		PyList_SetItem(result.get(), i++, PyJPClass_create(frame, super).keep());
+	}
+	for (auto itf : baseItf)
+	{
+		PyList_SetItem(result.get(), i++, PyJPClass_create(frame, itf).keep());
+	}
+#else
 	for (; i < baseItf.size(); i++)
 	{
 		PyList_SetItem(result.get(), i, PyJPClass_create(frame, baseItf[i]).keep());
@@ -1617,6 +1676,7 @@ JPPyObject PyJPClass_getBases(JPJavaFrame &frame, JPClass* cls)
 	{
 		PyList_SetItem(result.get(), i++, PyJPClass_create(frame, super).keep());
 	}
+#endif
 	if (!baseType.isNull())
 	{
 		PyList_SetItem(result.get(), i++, baseType.keep());
