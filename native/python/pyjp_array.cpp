@@ -198,7 +198,12 @@ static PyObject *PyJPArray_getItem(PyJPArray *self, PyObject *item)
 
 		JPPyObject tuple = JPPyObject::call(PyTuple_New(0));
 
+#if defined(PYPY_VERSION)
+		// PyPy leaves tp_new empty on classes created at runtime.
+		JPPyObject newArray = JPPyObject::call(PyObject_CallMethod((PyObject*) Py_TYPE(self), "__new__", "O", (PyObject*) Py_TYPE(self)));
+#else
 		JPPyObject newArray = JPPyObject::claim(Py_TYPE(self)->tp_new(Py_TYPE(self), tuple.get(), nullptr));
+#endif
 
 		// Copy over the JPValue
 		PyJPValue_assignJavaSlot(frame, newArray.get(),
