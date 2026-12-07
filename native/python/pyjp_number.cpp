@@ -55,7 +55,7 @@ PyObject* PyJPNumber_longFromLongLong(PyTypeObject* type, long long value)
 	// PyPy has no digit layout to fill; build the subclass through int.__new__.
 	JPPyObject num = JPPyObject::call(PyLong_FromLongLong(value));
 	JPPyObject args = JPPyObject::call(PyTuple_Pack(1, num.get()));
-	return PyLong_Type.tp_new(type, args.get(), nullptr);
+	return PYJP_BASE_NEW(PyLong_Type, type, args.get(), nullptr);
 #else
 	// Magnitude via unsigned negation so INT64_MIN doesn't overflow.
 	unsigned long long mag = (value < 0)
@@ -208,7 +208,16 @@ static PyObject *PyJPNumberLong_int(PyObject *self)
 	JP_PY_TRY("PyJPNumberLong_int");
 	JPJavaFrame frame = JPJavaFrame::outer();
 	if (!isNull(self))
-		return PyLong_Type.tp_as_number->nb_int(self);
+		#if defined(PYPY_VERSION)
+		{
+			// int.__int__(self) and int.__index__(self) dispatch back to this
+			// slot on PyPy; int.__add__ returns the plain int.
+			JPPyObject zero = JPPyObject::call(PyLong_FromLong(0));
+			return PyJP_baseMethod(&PyLong_Type, "__add__", self, zero.get());
+		}
+#else
+		return PYJP_BASE_UNARY(PyLong_Type, tp_as_number->nb_int, "__int__", self);
+#endif
 	PyErr_SetString(PyExc_TypeError, "cast of null pointer would return non-int");
 	JP_PY_CATCH(nullptr);
 }
@@ -218,7 +227,7 @@ static PyObject *PyJPNumberLong_float(PyObject *self)
 	JP_PY_TRY("PyJPNumberLong_float");
 	JPJavaFrame frame = JPJavaFrame::outer();
 	if (!isNull(self))
-		return PyLong_Type.tp_as_number->nb_float(self);
+		return PYJP_BASE_UNARY(PyLong_Type, tp_as_number->nb_float, "__float__", self);
 	PyErr_SetString(PyExc_TypeError, "cast of null pointer would return non-float");
 	JP_PY_CATCH(nullptr);
 }
@@ -228,7 +237,7 @@ static PyObject *PyJPNumberFloat_int(PyObject *self)
 	JP_PY_TRY("PyJPNumberFloat_int");
 	JPJavaFrame frame = JPJavaFrame::outer();
 	if (!isNull(self))
-		return PyFloat_Type.tp_as_number->nb_int(self);
+		return PYJP_BASE_UNARY(PyFloat_Type, tp_as_number->nb_int, "__int__", self);
 	PyErr_SetString(PyExc_TypeError, "cast of null pointer would return non-int");
 	JP_PY_CATCH(nullptr);
 }
@@ -238,7 +247,7 @@ static PyObject *PyJPNumberFloat_float(PyObject *self)
 	JP_PY_TRY("PyJPNumberFloat_float");
 	JPJavaFrame frame = JPJavaFrame::outer();
 	if (!isNull(self))
-		return PyFloat_Type.tp_as_number->nb_float(self);
+		return PYJP_BASE_UNARY(PyFloat_Type, tp_as_number->nb_float, "__float__", self);
 	PyErr_SetString(PyExc_TypeError, "cast of null pointer would return non-float");
 	JP_PY_CATCH(nullptr);
 }
@@ -249,7 +258,7 @@ static PyObject *PyJPNumberLong_str(PyObject *self)
 	JPJavaFrame frame = JPJavaFrame::outer();
 	if (isNull(self))
 		return Py_TYPE(Py_None)->tp_str(Py_None);
-	return PyLong_Type.tp_str(self);
+	return PYJP_BASE_UNARY(PyLong_Type, tp_str, "__str__", self);
 	JP_PY_CATCH(nullptr);
 }
 
@@ -259,7 +268,7 @@ static PyObject *PyJPNumberFloat_str(PyObject *self)
 	JPJavaFrame frame = JPJavaFrame::outer();
 	if (isNull(self))
 		return Py_TYPE(Py_None)->tp_str(Py_None);
-	return PyFloat_Type.tp_str(self);
+	return PYJP_BASE_UNARY(PyFloat_Type, tp_str, "__str__", self);
 	JP_PY_CATCH(nullptr);
 }
 
@@ -269,7 +278,7 @@ static PyObject *PyJPNumberLong_repr(PyObject *self)
 	JPJavaFrame frame = JPJavaFrame::outer();
 	if (isNull(self))
 		return Py_TYPE(Py_None)->tp_str(Py_None);
-	return PyLong_Type.tp_repr(self);
+	return PYJP_BASE_UNARY(PyLong_Type, tp_repr, "__repr__", self);
 	JP_PY_CATCH(nullptr);
 }
 
@@ -279,7 +288,7 @@ static PyObject *PyJPNumberFloat_repr(PyObject *self)
 	JPJavaFrame frame = JPJavaFrame::outer();
 	if (isNull(self))
 		return Py_TYPE(Py_None)->tp_str(Py_None);
-	return PyFloat_Type.tp_repr(self);
+	return PYJP_BASE_UNARY(PyFloat_Type, tp_repr, "__repr__", self);
 	JP_PY_CATCH(nullptr);
 }
 
@@ -306,7 +315,7 @@ static PyObject *PyJPNumberLong_compare(PyObject *self, PyObject *other, int op)
 		Py_INCREF(out);
 		return out;
 	}
-	return PyLong_Type.tp_richcompare(self, other, op);
+	return PYJP_BASE_RICHCOMPARE(PyLong_Type, self, other, op);
 	JP_PY_CATCH(nullptr);
 }
 
@@ -329,7 +338,7 @@ static PyObject *PyJPNumberFloat_compare(PyObject *self, PyObject *other, int op
 		Py_INCREF(out);
 		return out;
 	}
-	return PyFloat_Type.tp_richcompare(self, other, op);
+	return PYJP_BASE_RICHCOMPARE(PyFloat_Type, self, other, op);
 	JP_PY_CATCH(nullptr);
 }
 
@@ -346,7 +355,7 @@ static Py_hash_t PyJPNumberLong_hash(PyObject *self)
 		if (o == nullptr)
 			return Py_TYPE(Py_None)->tp_hash(Py_None);
 	}
-	return PyLong_Type.tp_hash(self);
+	return PYJP_BASE_HASH(PyLong_Type, self);
 	JP_PY_CATCH(0);
 }
 
@@ -363,7 +372,7 @@ static Py_hash_t PyJPNumberFloat_hash(PyObject *self)
 		if (o == nullptr)
 			return Py_TYPE(Py_None)->tp_hash(Py_None);
 	}
-	return PyFloat_Type.tp_hash(self);
+	return PYJP_BASE_HASH(PyFloat_Type, self);
 	JP_PY_CATCH(0);
 }
 

@@ -331,4 +331,87 @@ inline JPContext* PyJPModule_getContext()
 }
 void PyJPModule_loadResources(PyObject* module);
 
+// Calls into a builtin base type's implementation (int, float, str, type,
+// object) from a JPype type that overrides the same slot.  CPython's slot
+// pointers are the implementations.  PyPy's are empty or dispatch through
+// type(self) again, which lands back in the JPype override, so on PyPy the
+// base type's method is called by name instead (int.__repr__(self), ...).
+#if defined(PYPY_VERSION)
+static inline PyObject* PyJP_baseMethod(PyTypeObject *base, const char *name, PyObject *a, PyObject *b = nullptr, PyObject *c = nullptr)
+{
+	PyObject *meth = PyObject_GetAttrString((PyObject*) base, name);
+	if (meth == nullptr)
+		return nullptr;
+	PyObject *out = PyObject_CallFunctionObjArgs(meth, a, b, c, NULL);
+	Py_DECREF(meth);
+	return out;
+}
+static inline PyObject* PyJP_baseRichCompare(PyTypeObject *base, PyObject *a, PyObject *b, int op)
+{
+	static const char *names[] = {"__lt__", "__le__", "__eq__", "__ne__", "__gt__", "__ge__"};
+	return PyJP_baseMethod(base, names[op], a, b);
+}
+static inline Py_hash_t PyJP_baseHash(PyTypeObject *base, PyObject *a)
+{
+	PyObject *h = PyJP_baseMethod(base, "__hash__", a);
+	if (h == nullptr)
+		return -1;
+	Py_hash_t out = (Py_hash_t) PyLong_AsSsize_t(h);
+	Py_DECREF(h);
+	return out;
+}
+static inline int PyJP_baseSetAttr(PyTypeObject *base, PyObject *a, PyObject *name, PyObject *v)
+{
+	PyObject *r = (v == nullptr) ? PyJP_baseMethod(base, "__delattr__", a, name) : PyJP_baseMethod(base, "__setattr__", a, name, v);
+	if (r == nullptr)
+		return -1;
+	Py_DECREF(r);
+	return 0;
+}
+static inline int PyJP_baseInit(PyTypeObject *base, PyObject *a, PyObject *args)
+{
+	PyObject *meth = PyObject_GetAttrString((PyObject*) base, "__init__");
+	if (meth == nullptr)
+		return -1;
+	PyObject *head = PyTuple_Pack(1, a);
+	PyObject *full = head ? PySequence_Concat(head, args) : nullptr;
+	Py_XDECREF(head);
+	PyObject *r = full ? PyObject_Call(meth, full, nullptr) : nullptr;
+	Py_XDECREF(full);
+	Py_DECREF(meth);
+	if (r == nullptr)
+		return -1;
+	Py_DECREF(r);
+	return 0;
+}
+static inline PyObject* PyJP_baseNew(PyTypeObject *base, PyTypeObject *type, PyObject *args, PyObject *kwargs)
+{
+	PyObject *meth = PyObject_GetAttrString((PyObject*) base, "__new__");
+	if (meth == nullptr)
+		return nullptr;
+	PyObject *head = PyTuple_Pack(1, (PyObject*) type);
+	PyObject *full = head ? PySequence_Concat(head, args) : nullptr;
+	Py_XDECREF(head);
+	PyObject *r = full ? PyObject_Call(meth, full, kwargs) : nullptr;
+	Py_XDECREF(full);
+	Py_DECREF(meth);
+	return r;
+}
+#define PYJP_BASE_RICHCOMPARE(T, a, b, op) PyJP_baseRichCompare(&T, a, b, op)
+#define PYJP_BASE_UNARY(T, slot, name, a) PyJP_baseMethod(&T, name, a)
+#define PYJP_BASE_HASH(T, a) PyJP_baseHash(&T, a)
+#define PYJP_BASE_GETATTR(T, a, n) PyJP_baseMethod(&T, "__getattribute__", a, n)
+#define PYJP_BASE_SETATTR(T, a, n, v) PyJP_baseSetAttr(&T, a, n, v)
+#define PYJP_BASE_INIT(T, a, args) PyJP_baseInit(&T, a, args)
+#define PYJP_BASE_NEW(T, type, args, kw) PyJP_baseNew(&T, type, args, kw)
+#else
+#define PYJP_BASE_RICHCOMPARE(T, a, b, op) T.tp_richcompare(a, b, op)
+#define PYJP_BASE_UNARY(T, slot, name, a) T.slot(a)
+#define PYJP_BASE_HASH(T, a) T.tp_hash(a)
+#define PYJP_BASE_GETATTR(T, a, n) T.tp_getattro(a, n)
+#define PYJP_BASE_SETATTR(T, a, n, v) T.tp_setattro(a, n, v)
+#define PYJP_BASE_INIT(T, a, args) T.tp_init(a, args, nullptr)
+#define PYJP_BASE_NEW(T, type, args, kw) T.tp_new(type, args, kw)
+#endif
+
 #endif /* PYJP_H */

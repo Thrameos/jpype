@@ -326,7 +326,7 @@ static PyObject *PyJPChar_repr(PyJPChar *self)
 	}  // GCOVR_EXCL_STOP
 	if (isNullClass((PyObject*) self, cls))
 		return JPPyString::fromStringUTF8("None").keep();
-	return PyUnicode_Type.tp_repr((PyObject*) self);
+	return PYJP_BASE_UNARY(PyUnicode_Type, tp_repr, "__repr__", (PyObject*) self);
 	JP_PY_CATCH(nullptr);  // GCOVR_EXCL_LINE
 }
 
@@ -587,7 +587,7 @@ static PyObject *PyJPJChar_compare(PyObject *self, PyObject *other, int op)
 	{
 		// char <=> char
 		// char <=> str
-		return PyUnicode_Type.tp_richcompare(self, other, op);
+		return PYJP_BASE_RICHCOMPARE(PyUnicode_Type, self, other, op);
 	}
 	if (PyFloat_Check(other))
 	{
@@ -596,12 +596,12 @@ static PyObject *PyJPJChar_compare(PyObject *self, PyObject *other, int op)
 			op += 4;
 		else if (op > 3)
 			op -= 4;
-		return PyFloat_Type.tp_richcompare(other, v.get(), op);
+		return PYJP_BASE_RICHCOMPARE(PyFloat_Type, other, v.get(), op);
 	}
 	if (PyNumber_Check(other))
 	{
 		JPPyObject v = JPPyObject::call(PyLong_FromLong(fromJPChar((PyJPChar*) self)));
-		return PyLong_Type.tp_richcompare(v.get(), other, op);
+		return PYJP_BASE_RICHCOMPARE(PyLong_Type, v.get(), other, op);
 	}
 	if (has1)
 	{
@@ -631,7 +631,7 @@ static Py_hash_t PyJPChar_hash(PyObject *self)
 	JP_PY_TRY("PyJPObject_hash");
 	if (isNull(self))
 		return Py_TYPE(Py_None)->tp_hash(Py_None);
-	return PyUnicode_Type.tp_hash((PyObject*) self);
+	return PYJP_BASE_HASH(PyUnicode_Type, (PyObject*) self);
 	JP_PY_CATCH(0);  // GCOVR_EXCL_LINE
 }
 

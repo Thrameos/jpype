@@ -203,7 +203,7 @@ static int PyJPClass_traverse(PyJPClass *self, visitproc visit, void *arg)
 	// outgoing edges from this object while other objects (e.g. the
 	// wrapper_descriptors in tp_dict) still count their incoming edge to
 	// us - causing a gc refcount underflow assertion at shutdown.
-	if (PyType_Type.tp_traverse((PyObject*) self, visit, arg) != 0)
+	if (PyType_Type.tp_traverse != nullptr && PyType_Type.tp_traverse((PyObject*) self, visit, arg) != 0)
 		return -1; // GCOVR_EXCL_LINE
 	Py_VISIT(self->m_Doc);
 	// self->tp_concrete is the one genuinely OWNED edge in the abstract/
@@ -231,7 +231,8 @@ static int PyJPClass_traverse(PyJPClass *self, visitproc visit, void *arg)
 
 static int PyJPClass_clear(PyJPClass *self)
 {
-	PyType_Type.tp_clear((PyObject*) self);
+	if (PyType_Type.tp_clear != nullptr)  // empty on PyPy
+		PyType_Type.tp_clear((PyObject*) self);
 	Py_CLEAR(self->m_Doc);
 	return 0;
 }
@@ -629,7 +630,7 @@ int PyJPClass_init(PyObject *self, PyObject *args, PyObject *kwargs)
 	((PyJPClass*) self)->nullBoxed = nullptr;
 
 	// Call the type init
-	int rc = PyType_Type.tp_init(self, args, nullptr);
+	int rc = PYJP_BASE_INIT(PyType_Type, self, args);
 	if (rc == -1)
 		return rc; // GCOVR_EXCL_LINE no clue how to trigger this one
 
@@ -784,7 +785,7 @@ PyObject *PyJPClass_getattro(PyObject *obj, PyObject *name)
 	}
 
 	// Private members are accessed directly
-	PyObject* pyattr = PyType_Type.tp_getattro(obj, name);
+	PyObject* pyattr = PYJP_BASE_GETATTR(PyType_Type, obj, name);
 	if (pyattr == nullptr)
 		return nullptr;
 	JPPyObject attr = JPPyObject::claim(pyattr);
@@ -821,7 +822,7 @@ int PyJPClass_setattro(PyObject *self, PyObject *attr_name, PyObject *v)
 
 	// Private members are accessed directly
 	if (PyUnicode_GetLength(attr_name) && PyUnicode_ReadChar(attr_name, 0) == '_')
-		return PyType_Type.tp_setattro(self, attr_name, v);
+		return PYJP_BASE_SETATTR(PyType_Type, self, attr_name, v);
 
 	JPPyObject f = JPPyObject::accept(PyJP_GetAttrDescriptor((PyTypeObject*) self, attr_name));
 	if (f.isNull())
@@ -1322,7 +1323,7 @@ PyObject* PyJPClass_customize(PyJPClass *self, PyObject *args, PyObject *kwargs)
 	PyObject *value = nullptr;
 	if (!PyArg_ParseTuple(args, "OO", &name, &value))
 		return nullptr;
-	if (PyType_Type.tp_setattro((PyObject*) self, name, value) == -1)
+	if (PYJP_BASE_SETATTR(PyType_Type, (PyObject*) self, name, value) == -1)
 		return nullptr;
 	Py_RETURN_NONE;
 	JP_PY_CATCH(nullptr);
