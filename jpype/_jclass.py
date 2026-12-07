@@ -15,6 +15,7 @@
 #   See NOTICE file for details.
 #
 # *****************************************************************************
+import sys as _sys
 import _jpype
 from ._pykeywords import pysafe
 from . import _jcustomizer
@@ -135,6 +136,11 @@ def _jclassPre(name, bases, members):
     # Apply customizers
     hints = _jcustomizer.getClassHints(name)
     hints.applyCustomizers(name, bases, members)
+    if _sys.implementation.name == "pypy":
+        # PyPy requires C3-consistent bases even with a custom mro; a base
+        # that another base already derives from can only cause conflicts.
+        bases = [b for b in bases
+                 if not any(o is not b and b in o.__mro__ for o in bases)]
     return name, tuple(bases), members
 
 
