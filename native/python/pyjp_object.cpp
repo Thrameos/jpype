@@ -353,7 +353,14 @@ static PyObject* PyJPException_expandStacktrace(PyObject* self)
 PyObject *PyJPException_args(PyBaseExceptionObject *self)
 {
 #if defined(PYPY_VERSION)
-	return PyObject_GetAttrString((PyObject*) self, "args");
+	// Read BaseException.args through its descriptor: the args property on
+	// the Python exception class reads _args, which would land back here.
+	PyObject *desc = PyObject_GetAttrString(PyExc_BaseException, "args");
+	if (desc == nullptr)
+		return nullptr;
+	PyObject *out = PyObject_CallMethod(desc, "__get__", "O", (PyObject*) self);
+	Py_DECREF(desc);
+	return out;
 #else
 	if (self->args == nullptr)
 		Py_RETURN_NONE;  // GCOVR_EXCL_LINE

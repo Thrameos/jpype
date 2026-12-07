@@ -466,7 +466,12 @@ static  PyObject *PyJPChar_add(PyObject *first, PyObject *second)
 		if (assertNotNullClass(first, cls0) || assertOperandNotNull(second))
 			return nullptr;
 		if (PyUnicode_Check(second))
+#if defined(PYPY_VERSION)
+			// PyUnicode_Concat dispatches back to this slot on PyPy.
+			return PyJP_baseMethod(&PyUnicode_Type, "__add__", first, second);
+#else
 			return PyUnicode_Concat(first, second);
+#endif
 
 		// Promote to int as per Java rules
 		JPPyObject v = JPPyObject::call(PyLong_FromLong(fromJPChar((PyJPChar*)first)));
@@ -477,7 +482,12 @@ static  PyObject *PyJPChar_add(PyObject *first, PyObject *second)
 		if (assertNotNullClass(second, cls1) || assertOperandNotNull(first))
 			return nullptr;
 		if (PyUnicode_Check(first))
+#if defined(PYPY_VERSION)
+			// PyUnicode_Concat dispatches back to this slot on PyPy.
+			return PyJP_baseMethod(&PyUnicode_Type, "__add__", first, second);
+#else
 			return PyUnicode_Concat(first, second);
+#endif
 
 		// Promote to int as per Java rules
 		JPPyObject v = JPPyObject::call(PyLong_FromLong(fromJPChar((PyJPChar*)second)));

@@ -75,7 +75,12 @@ void JPArray::setRange(jsize start, jsize length, jsize step, PyObject* val)
 	JP_TRACE_IN("JPArray::setRange");
 
 	// Make sure it is an iterable before we start
+#if defined(PYPY_VERSION)
+	// PyPy's PySequence_Check is false for JPype arrays.
+	if (!PySequence_Check(val) && !PyObject_IsInstance(val, (PyObject*) PyJPArray_Type))
+#else
 	if (!PySequence_Check(val))
+#endif
 		JP_RAISE(PyExc_TypeError, "can only assign a sequence");
 
 	JPJavaFrame frame = JPJavaFrame::outer();
