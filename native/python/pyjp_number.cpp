@@ -51,6 +51,12 @@ struct PyJPFloat
 //     is the digit count.
 PyObject* PyJPNumber_longFromLongLong(PyTypeObject* type, long long value)
 {
+#if defined(PYPY_VERSION)
+	// PyPy has no digit layout to fill; build the subclass through int.__new__.
+	JPPyObject num = JPPyObject::call(PyLong_FromLongLong(value));
+	JPPyObject args = JPPyObject::call(PyTuple_Pack(1, num.get()));
+	return PyLong_Type.tp_new(type, args.get(), nullptr);
+#else
 	// Magnitude via unsigned negation so INT64_MIN doesn't overflow.
 	unsigned long long mag = (value < 0)
 			? (0ULL - (unsigned long long) value)
@@ -94,6 +100,7 @@ PyObject* PyJPNumber_longFromLongLong(PyTypeObject* type, long long value)
 		self->ob_digit[i] = digits[i];
 #endif
 	return (PyObject*) self;
+#endif
 }
 
 static PyObject* newFloatFixed(PyTypeObject* type, double value)

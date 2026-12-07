@@ -870,7 +870,13 @@ extern "C" JNIEXPORT void JNICALL Java_org_jpype_JPypeSignal_interruptPy
 	// Python's handler is still the default (always true for SIGTERM in a
 	// script).
 	JPPyCallAcquire callback;
-#if PY_MINOR_VERSION<10
+#if defined(PYPY_VERSION)
+	{
+		// PyPy declares neither PyErr_SetInterrupt nor PyErr_SetInterruptEx.
+		JPPyObject thread = JPPyObject::call(PyImport_ImportModule("_thread"));
+		JPPyObject res = JPPyObject::call(PyObject_CallMethod(thread.get(), "interrupt_main", "i", (int) signal));
+	}
+#elif PY_MINOR_VERSION<10
 	PyErr_SetInterrupt();
 #else
 	PyErr_SetInterruptEx((int) signal);

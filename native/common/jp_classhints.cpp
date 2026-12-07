@@ -89,12 +89,20 @@ JPMethodMatch::JPMethodMatch(JPJavaFrame &frame, JPPyObjectVector& args, bool ca
 		{
 			// A single pointer dereference is much faster than PyFunction_GetCode
 			// co_argcount is at a fixed offset in the code object.
+#if defined(PYPY_VERSION)
+			PyObject* code = PyFunction_GetCode(arg);
+#else
 			PyObject* code = ((PyFunctionObject*)arg)->func_code;
+#endif
 			m_Hash ^= (long)code; 
 		}
 		else if (type == &PyMethod_Type)
 		{
+#if defined(PYPY_VERSION)
+			PyObject* func = PyMethod_Function(arg);
+#else
 			PyObject* func = ((PyMethodObject*)arg)->im_func;
+#endif
 			m_Hash ^= (long)func;
 		}
 	}

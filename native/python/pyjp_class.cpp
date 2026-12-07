@@ -179,7 +179,12 @@ static int PyJPClass_concrete(PyTypeObject *abstractType)
 	PyObject *args = Py_BuildValue("sNN", abstractType->tp_name, bases, PyDict_New());
 	if (args == nullptr)
 		return -1;
+#if defined(PYPY_VERSION)
+	// PyPy leaves the metatype's tp_call empty and copies keyword dicts.
+	PyObject *self = PyObject_Call((PyObject*) PyJPClass_Type, args, PyJPClassMagicConcrete);
+#else
 	PyObject *self = ((PyTypeObject*) PyJPClass_Type)->tp_call((PyObject*) PyJPClass_Type, args, PyJPClassMagicConcrete);
+#endif
 	Py_DECREF(args);
 	if (self == nullptr)
 		return -1;
@@ -485,7 +490,8 @@ int PyJPClass_init(PyObject *self, PyObject *args, PyObject *kwargs)
 	// Verify that we were called internally
 	int magic = 0;
 	bool concreteCall = false;
-	if (kwargs == PyJPClassMagicConcrete)
+	if (kwargs == PyJPClassMagicConcrete
+			|| (kwargs != nullptr && PyDict_GetItemString(kwargs, "_jpype_concrete") != nullptr))
 	{
 		magic = 1;
 		concreteCall = true;
@@ -1325,7 +1331,10 @@ PyObject* PyJPClass_customize(PyJPClass *self, PyObject *args, PyObject *kwargs)
 static PyMethodDef classMethods[] = {
 	{"__instancecheck__", (PyCFunction) PyJPClass_instancecheck, METH_O, ""},
 	{"__subclasscheck__", (PyCFunction) PyJPClass_subclasscheck, METH_O, ""},
+#if !defined(PYPY_VERSION)
+	// Left out on PyPy; see PyJPClass_initType.
 	{"mro", (PyCFunction) PyJPClass_mro, METH_NOARGS, ""},
+#endif
 	{"_canConvertToJava", (PyCFunction) PyJPClass_canConvertToJava, METH_O, ""},
 	{"_convertToJava", (PyCFunction) PyJPClass_convertToJava, METH_O, ""},
 	{"_cast", (PyCFunction) PyJPClass_cast, METH_O, ""},
@@ -1462,6 +1471,11 @@ void PyJPClass_initType(PyObject* module)
 	JPPyObject bases = JPPyTuple_Pack(&PyType_Type);
 	PyJPClass_Type = (PyTypeObject*) PyType_FromSpecWithBases(&classSpec, bases.get());
 	JP_PY_CHECK();
+#if defined(PYPY_VERSION)
+	// No custom mro on PyPy: it segfaults when it validates a custom mro
+	// through _JClass's C getattro on a class it is still creating, so PyPy
+	// uses C3 instead of PyJPClass_mro.
+#endif
 
 	PyObject *doc = PyJP_NewUnboundSafeGetSet((getter) PyJPClass_getDoc, (setter) PyJPClass_setDoc);
 	JP_PY_CHECK();
@@ -1686,7 +1700,11 @@ void PyJPClass_hook(JPJavaFrame &frame, JPClass* cls)
 
 	JP_TRACE("type new");
 	// Create the type using the meta class magic
+#if defined(PYPY_VERSION)
+	JPPyObject vself = JPPyObject::call(PyObject_Call((PyObject*) PyJPClass_Type, rc.get(), PyJPClassMagic));
+#else
 	JPPyObject vself = JPPyObject::call(PyJPClass_Type->tp_call((PyObject*) PyJPClass_Type, rc.get(), PyJPClassMagic));
+#endif
 	auto *self = (PyJPClass*) vself.get();
 
 	// Attach the javaSlot

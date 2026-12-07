@@ -352,10 +352,14 @@ static PyObject* PyJPException_expandStacktrace(PyObject* self)
 
 PyObject *PyJPException_args(PyBaseExceptionObject *self)
 {
+#if defined(PYPY_VERSION)
+	return PyObject_GetAttrString((PyObject*) self, "args");
+#else
 	if (self->args == nullptr)
 		Py_RETURN_NONE;  // GCOVR_EXCL_LINE
 	Py_INCREF(self->args);
 	return self->args;
+#endif
 }
 
 static PyMethodDef exceptionMethods[] = {
