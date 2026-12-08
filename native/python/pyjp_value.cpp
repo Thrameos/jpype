@@ -207,7 +207,7 @@ PyObject *PyJPValue_getattro(PyObject *obj, PyObject *name)
 	}
 
 	// Private members are accessed directly
-	PyObject* pyattr = PYJP_BASE_GETATTR(PyBaseObject_Type, obj, name);
+	PyObject* pyattr = PyBaseObject_Type.tp_getattro(obj, name);
 	if (pyattr == nullptr)
 		return nullptr;
 	JPPyObject attr = JPPyObject::accept(pyattr);

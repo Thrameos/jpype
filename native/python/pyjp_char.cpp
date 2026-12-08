@@ -326,7 +326,7 @@ static PyObject *PyJPChar_repr(PyJPChar *self)
 	}  // GCOVR_EXCL_STOP
 	if (isNullClass((PyObject*) self, cls))
 		return JPPyString::fromStringUTF8("None").keep();
-	return PYJP_BASE_UNARY(PyUnicode_Type, tp_repr, "__repr__", (PyObject*) self);
+	return PyUnicode_Type.tp_repr((PyObject*) self);
 	JP_PY_CATCH(nullptr);  // GCOVR_EXCL_LINE
 }
 
@@ -641,7 +641,7 @@ static Py_hash_t PyJPChar_hash(PyObject *self)
 	JP_PY_TRY("PyJPObject_hash");
 	if (isNull(self))
 		return Py_TYPE(Py_None)->tp_hash(Py_None);
-	return PYJP_BASE_HASH(PyUnicode_Type, (PyObject*) self);
+	return PyUnicode_Type.tp_hash((PyObject*) self);
 	JP_PY_CATCH(0);  // GCOVR_EXCL_LINE
 }
 

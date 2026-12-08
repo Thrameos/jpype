@@ -491,8 +491,13 @@ int PyJPClass_init(PyObject *self, PyObject *args, PyObject *kwargs)
 	// Verify that we were called internally
 	int magic = 0;
 	bool concreteCall = false;
+#if defined(PYPY_VERSION)
+	// PyPy copies the keyword dict, so the sentinel is found by its key.
 	if (kwargs == PyJPClassMagicConcrete
 			|| (kwargs != nullptr && PyDict_GetItemString(kwargs, "_jpype_concrete") != nullptr))
+#else
+	if (kwargs == PyJPClassMagicConcrete)
+#endif
 	{
 		magic = 1;
 		concreteCall = true;
@@ -630,7 +635,7 @@ int PyJPClass_init(PyObject *self, PyObject *args, PyObject *kwargs)
 	((PyJPClass*) self)->nullBoxed = nullptr;
 
 	// Call the type init
-	int rc = PYJP_BASE_INIT(PyType_Type, self, args);
+	int rc = PyType_Type.tp_init(self, args, nullptr);
 	if (rc == -1)
 		return rc; // GCOVR_EXCL_LINE no clue how to trigger this one
 
@@ -785,7 +790,7 @@ PyObject *PyJPClass_getattro(PyObject *obj, PyObject *name)
 	}
 
 	// Private members are accessed directly
-	PyObject* pyattr = PYJP_BASE_GETATTR(PyType_Type, obj, name);
+	PyObject* pyattr = PyType_Type.tp_getattro(obj, name);
 	if (pyattr == nullptr)
 		return nullptr;
 	JPPyObject attr = JPPyObject::claim(pyattr);
@@ -822,7 +827,7 @@ int PyJPClass_setattro(PyObject *self, PyObject *attr_name, PyObject *v)
 
 	// Private members are accessed directly
 	if (PyUnicode_GetLength(attr_name) && PyUnicode_ReadChar(attr_name, 0) == '_')
-		return PYJP_BASE_SETATTR(PyType_Type, self, attr_name, v);
+		return PyType_Type.tp_setattro(self, attr_name, v);
 
 	JPPyObject f = JPPyObject::accept(PyJP_GetAttrDescriptor((PyTypeObject*) self, attr_name));
 	if (f.isNull())
@@ -1323,7 +1328,7 @@ PyObject* PyJPClass_customize(PyJPClass *self, PyObject *args, PyObject *kwargs)
 	PyObject *value = nullptr;
 	if (!PyArg_ParseTuple(args, "OO", &name, &value))
 		return nullptr;
-	if (PYJP_BASE_SETATTR(PyType_Type, (PyObject*) self, name, value) == -1)
+	if (PyType_Type.tp_setattro((PyObject*) self, name, value) == -1)
 		return nullptr;
 	Py_RETURN_NONE;
 	JP_PY_CATCH(nullptr);
