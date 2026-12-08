@@ -29,6 +29,13 @@ interface ICombined1 extends IA, IB
 
 interface ICombined2 extends IB, IA
 {
+
+  int VALUE2 = 2;
+
+  default int two()
+  {
+    return 2;
+  }
 }
 
 public class MultipleInterfaces implements ICombined1, ICombined2

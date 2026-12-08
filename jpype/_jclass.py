@@ -15,6 +15,7 @@
 #   See NOTICE file for details.
 #
 # *****************************************************************************
+import sys as _sys
 import _jpype
 from ._pykeywords import pysafe
 from . import _jcustomizer
@@ -135,7 +136,62 @@ def _jclassPre(name, bases, members):
     # Apply customizers
     hints = _jcustomizer.getClassHints(name)
     hints.applyCustomizers(name, bases, members)
+    if _sys.implementation.name == "pypy":
+        # PyPy requires C3-consistent bases even with a custom mro; a base
+        # that another base already derives from can only cause conflicts.
+        bases = [b for b in bases
+                 if not any(o is not b and b in o.__mro__ for o in bases)]
+        bases = _c3Bases(bases, members)
     return name, tuple(bases), members
+
+
+def _hasC3(bases):
+    """Whether the bases have a C3 linearization."""
+    seqs = [list(b.__mro__) for b in bases] + [list(bases)]
+    while True:
+        seqs = [s for s in seqs if s]
+        if not seqs:
+            return True
+        for s in seqs:
+            head = s[0]
+            if not any(any(x is head for x in t[1:]) for t in seqs):
+                break
+        else:
+            return False
+        for t in seqs:
+            if t[0] is head:
+                del t[0]
+
+
+def _c3Bases(bases, members):
+    """Drop interfaces until the bases have a C3 order (PyPy only).
+
+    Java allows interface orders that no C3 linearization satisfies, such as
+    implementing both ``I1 extends A, B`` and ``I2 extends B, A``.  PyPy
+    refuses such bases even with a custom mro, so the last interfaces are
+    dropped until an order exists.  isinstance and issubclass still hold, as
+    they ask Java.  The Java methods are already in the class; the Python
+    members of each dropped interface and of its supertypes that are no
+    longer reached, such as customizer methods and constants, are copied in.
+    """
+    kept = list(bases)
+    dropped = []
+    while not _hasC3(kept) and len(kept) > 1:
+        dropped.insert(0, kept.pop())
+    if not dropped:
+        return kept
+    reached = set()
+    for b in kept:
+        reached.update(b.__mro__)
+    for d in dropped:
+        for c in d.__mro__:
+            if c in reached:
+                continue
+            reached.add(c)
+            for k, v in c.__dict__.items():
+                if k not in ("__doc__", "__module__") and k not in members:
+                    members[k] = v
+    return kept
 
 
 def _jclassPost(res, *args):

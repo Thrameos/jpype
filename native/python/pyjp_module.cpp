@@ -864,6 +864,11 @@ PyMODINIT_FUNC PyInit__jpype()
 
 	PyJPClassMagic = PyDict_New();
 	PyJPClassMagicConcrete = PyDict_New();
+#if defined(PYPY_VERSION)
+	// PyPy passes a copy of the keyword dict, so mark the sentinels by key.
+	PyDict_SetItemString(PyJPClassMagic, "internal", Py_True);
+	PyDict_SetItemString(PyJPClassMagicConcrete, "_jpype_concrete", Py_True);
+#endif
 	// Initialize each of the python extension types
 	PyJPClass_initType(module);
 	PyJPObject_initType(module);
@@ -1100,6 +1105,10 @@ void PyJPModule_installGC(PyObject* module)
 {
 	// Get the Python garbage collector
 	JPPyObject gc = JPPyObject::call(PyImport_ImportModule("gc"));
+#if defined(PYPY_VERSION)
+	if (!PyObject_HasAttrString(gc.get(), "callbacks"))
+		return;
+#endif
 
 	// Find the callbacks
 	JPPyObject callbacks = JPPyObject::call(PyObject_GetAttrString(gc.get(), "callbacks"));

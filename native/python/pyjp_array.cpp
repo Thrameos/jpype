@@ -131,8 +131,13 @@ static int PyJPArray_init(PyObject *self, PyObject *args, PyObject *kwargs)
 static void PyJPArray_dealloc(PyJPArray *self)
 {
 	JP_PY_TRY("PyJPArray_dealloc");
+	PyTypeObject *type = Py_TYPE(self);
 	delete self->m_Array;
-	Py_TYPE(self)->tp_free(self);
+	type->tp_free(self);
+	// Instances of a heap type hold a reference to it, which a custom
+	// dealloc must release.  Every JPype type is created from a spec,
+	// so it is a heap type.
+	Py_DECREF(type);
 	JP_PY_CATCH(); // GCOVR_EXCL_LINE
 }
 
@@ -193,7 +198,12 @@ static PyObject *PyJPArray_getItem(PyJPArray *self, PyObject *item)
 
 		JPPyObject tuple = JPPyObject::call(PyTuple_New(0));
 
+#if defined(PYPY_VERSION)
+		// PyPy leaves tp_new empty on classes created at runtime.
+		JPPyObject newArray = JPPyObject::call(PyObject_CallMethod((PyObject*) Py_TYPE(self), "__new__", "O", (PyObject*) Py_TYPE(self)));
+#else
 		JPPyObject newArray = JPPyObject::claim(Py_TYPE(self)->tp_new(Py_TYPE(self), tuple.get(), nullptr));
+#endif
 
 		// Copy over the JPValue
 		PyJPValue_assignJavaSlot(frame, newArray.get(),

@@ -466,7 +466,12 @@ static  PyObject *PyJPChar_add(PyObject *first, PyObject *second)
 		if (assertNotNullClass(first, cls0) || assertOperandNotNull(second))
 			return nullptr;
 		if (PyUnicode_Check(second))
+#if defined(PYPY_VERSION)
+			// PyUnicode_Concat dispatches back to this slot on PyPy.
+			return PyJP_baseMethod(&PyUnicode_Type, "__add__", first, second);
+#else
 			return PyUnicode_Concat(first, second);
+#endif
 
 		// Promote to int as per Java rules
 		JPPyObject v = JPPyObject::call(PyLong_FromLong(fromJPChar((PyJPChar*)first)));
@@ -477,7 +482,12 @@ static  PyObject *PyJPChar_add(PyObject *first, PyObject *second)
 		if (assertNotNullClass(second, cls1) || assertOperandNotNull(first))
 			return nullptr;
 		if (PyUnicode_Check(first))
+#if defined(PYPY_VERSION)
+			// PyUnicode_Concat dispatches back to this slot on PyPy.
+			return PyJP_baseMethod(&PyUnicode_Type, "__add__", first, second);
+#else
 			return PyUnicode_Concat(first, second);
+#endif
 
 		// Promote to int as per Java rules
 		JPPyObject v = JPPyObject::call(PyLong_FromLong(fromJPChar((PyJPChar*)second)));
@@ -587,7 +597,7 @@ static PyObject *PyJPJChar_compare(PyObject *self, PyObject *other, int op)
 	{
 		// char <=> char
 		// char <=> str
-		return PyUnicode_Type.tp_richcompare(self, other, op);
+		return PYJP_BASE_RICHCOMPARE(PyUnicode_Type, self, other, op);
 	}
 	if (PyFloat_Check(other))
 	{
@@ -596,12 +606,12 @@ static PyObject *PyJPJChar_compare(PyObject *self, PyObject *other, int op)
 			op += 4;
 		else if (op > 3)
 			op -= 4;
-		return PyFloat_Type.tp_richcompare(other, v.get(), op);
+		return PYJP_BASE_RICHCOMPARE(PyFloat_Type, other, v.get(), op);
 	}
 	if (PyNumber_Check(other))
 	{
 		JPPyObject v = JPPyObject::call(PyLong_FromLong(fromJPChar((PyJPChar*) self)));
-		return PyLong_Type.tp_richcompare(v.get(), other, op);
+		return PYJP_BASE_RICHCOMPARE(PyLong_Type, v.get(), other, op);
 	}
 	if (has1)
 	{

@@ -51,6 +51,12 @@ struct PyJPFloat
 //     is the digit count.
 PyObject* PyJPNumber_longFromLongLong(PyTypeObject* type, long long value)
 {
+#if defined(PYPY_VERSION)
+	// PyPy has no digit layout to fill; build the subclass through int.__new__.
+	JPPyObject num = JPPyObject::call(PyLong_FromLongLong(value));
+	JPPyObject args = JPPyObject::call(PyTuple_Pack(1, num.get()));
+	return PyLong_Type.tp_new(type, args.get(), nullptr);
+#else
 	// Magnitude via unsigned negation so INT64_MIN doesn't overflow.
 	unsigned long long mag = (value < 0)
 			? (0ULL - (unsigned long long) value)
@@ -94,6 +100,7 @@ PyObject* PyJPNumber_longFromLongLong(PyTypeObject* type, long long value)
 		self->ob_digit[i] = digits[i];
 #endif
 	return (PyObject*) self;
+#endif
 }
 
 static PyObject* newFloatFixed(PyTypeObject* type, double value)
@@ -201,7 +208,16 @@ static PyObject *PyJPNumberLong_int(PyObject *self)
 	JP_PY_TRY("PyJPNumberLong_int");
 	JPJavaFrame frame = JPJavaFrame::outer();
 	if (!isNull(self))
+#if defined(PYPY_VERSION)
+	{
+		// PyLong_Type's nb_int dispatches back to this slot on PyPy;
+		// int.__add__ returns the plain int.
+		JPPyObject zero = JPPyObject::call(PyLong_FromLong(0));
+		return PyJP_baseMethod(&PyLong_Type, "__add__", self, zero.get());
+	}
+#else
 		return PyLong_Type.tp_as_number->nb_int(self);
+#endif
 	PyErr_SetString(PyExc_TypeError, "cast of null pointer would return non-int");
 	JP_PY_CATCH(nullptr);
 }
@@ -299,7 +315,7 @@ static PyObject *PyJPNumberLong_compare(PyObject *self, PyObject *other, int op)
 		Py_INCREF(out);
 		return out;
 	}
-	return PyLong_Type.tp_richcompare(self, other, op);
+	return PYJP_BASE_RICHCOMPARE(PyLong_Type, self, other, op);
 	JP_PY_CATCH(nullptr);
 }
 
@@ -322,7 +338,7 @@ static PyObject *PyJPNumberFloat_compare(PyObject *self, PyObject *other, int op
 		Py_INCREF(out);
 		return out;
 	}
-	return PyFloat_Type.tp_richcompare(self, other, op);
+	return PYJP_BASE_RICHCOMPARE(PyFloat_Type, self, other, op);
 	JP_PY_CATCH(nullptr);
 }
 

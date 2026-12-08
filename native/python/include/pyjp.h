@@ -331,4 +331,29 @@ inline JPContext* PyJPModule_getContext()
 }
 void PyJPModule_loadResources(PyObject* module);
 
+// Calls into a builtin base type's implementation (int, float, str, type,
+// object) from a JPype type that overrides the same slot.  CPython's slot
+// pointers are the implementations.  PyPy's are empty or dispatch through
+// type(self) again, which lands back in the JPype override, so on PyPy the
+// base type's method is called by name instead (int.__repr__(self), ...).
+#if defined(PYPY_VERSION)
+static inline PyObject* PyJP_baseMethod(PyTypeObject *base, const char *name, PyObject *a, PyObject *b = nullptr, PyObject *c = nullptr)
+{
+	PyObject *meth = PyObject_GetAttrString((PyObject*) base, name);
+	if (meth == nullptr)
+		return nullptr;
+	PyObject *out = PyObject_CallFunctionObjArgs(meth, a, b, c, NULL);
+	Py_DECREF(meth);
+	return out;
+}
+static inline PyObject* PyJP_baseRichCompare(PyTypeObject *base, PyObject *a, PyObject *b, int op)
+{
+	static const char *names[] = {"__lt__", "__le__", "__eq__", "__ne__", "__gt__", "__ge__"};
+	return PyJP_baseMethod(base, names[op], a, b);
+}
+#define PYJP_BASE_RICHCOMPARE(T, a, b, op) PyJP_baseRichCompare(&T, a, b, op)
+#else
+#define PYJP_BASE_RICHCOMPARE(T, a, b, op) T.tp_richcompare(a, b, op)
+#endif
+
 #endif /* PYJP_H */

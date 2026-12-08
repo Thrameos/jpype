@@ -179,7 +179,12 @@ static int PyJPClass_concrete(PyTypeObject *abstractType)
 	PyObject *args = Py_BuildValue("sNN", abstractType->tp_name, bases, PyDict_New());
 	if (args == nullptr)
 		return -1;
+#if defined(PYPY_VERSION)
+	// PyPy leaves the metatype's tp_call empty and copies keyword dicts.
+	PyObject *self = PyObject_Call((PyObject*) PyJPClass_Type, args, PyJPClassMagicConcrete);
+#else
 	PyObject *self = ((PyTypeObject*) PyJPClass_Type)->tp_call((PyObject*) PyJPClass_Type, args, PyJPClassMagicConcrete);
+#endif
 	Py_DECREF(args);
 	if (self == nullptr)
 		return -1;
@@ -198,7 +203,7 @@ static int PyJPClass_traverse(PyJPClass *self, visitproc visit, void *arg)
 	// outgoing edges from this object while other objects (e.g. the
 	// wrapper_descriptors in tp_dict) still count their incoming edge to
 	// us - causing a gc refcount underflow assertion at shutdown.
-	if (PyType_Type.tp_traverse((PyObject*) self, visit, arg) != 0)
+	if (PyType_Type.tp_traverse != nullptr && PyType_Type.tp_traverse((PyObject*) self, visit, arg) != 0)
 		return -1; // GCOVR_EXCL_LINE
 	Py_VISIT(self->m_Doc);
 	// self->tp_concrete is the one genuinely OWNED edge in the abstract/
@@ -226,7 +231,8 @@ static int PyJPClass_traverse(PyJPClass *self, visitproc visit, void *arg)
 
 static int PyJPClass_clear(PyJPClass *self)
 {
-	PyType_Type.tp_clear((PyObject*) self);
+	if (PyType_Type.tp_clear != nullptr)  // empty on PyPy
+		PyType_Type.tp_clear((PyObject*) self);
 	Py_CLEAR(self->m_Doc);
 	return 0;
 }
@@ -485,7 +491,13 @@ int PyJPClass_init(PyObject *self, PyObject *args, PyObject *kwargs)
 	// Verify that we were called internally
 	int magic = 0;
 	bool concreteCall = false;
+#if defined(PYPY_VERSION)
+	// PyPy copies the keyword dict, so the sentinel is found by its key.
+	if (kwargs == PyJPClassMagicConcrete
+			|| (kwargs != nullptr && PyDict_GetItemString(kwargs, "_jpype_concrete") != nullptr))
+#else
 	if (kwargs == PyJPClassMagicConcrete)
+#endif
 	{
 		magic = 1;
 		concreteCall = true;
@@ -1325,7 +1337,10 @@ PyObject* PyJPClass_customize(PyJPClass *self, PyObject *args, PyObject *kwargs)
 static PyMethodDef classMethods[] = {
 	{"__instancecheck__", (PyCFunction) PyJPClass_instancecheck, METH_O, ""},
 	{"__subclasscheck__", (PyCFunction) PyJPClass_subclasscheck, METH_O, ""},
+#if !defined(PYPY_VERSION)
+	// Left out on PyPy; see PyJPClass_initType.
 	{"mro", (PyCFunction) PyJPClass_mro, METH_NOARGS, ""},
+#endif
 	{"_canConvertToJava", (PyCFunction) PyJPClass_canConvertToJava, METH_O, ""},
 	{"_convertToJava", (PyCFunction) PyJPClass_convertToJava, METH_O, ""},
 	{"_cast", (PyCFunction) PyJPClass_cast, METH_O, ""},
@@ -1434,7 +1449,10 @@ static PyType_Slot classSlots[] = {
 	{ Py_tp_traverse, (void*) PyJPClass_traverse},
 	{ Py_tp_clear, (void*) PyJPClass_clear},
 	{ Py_tp_repr, (void*) PyJPClass_repr},
+#if !defined(PYPY_VERSION)
+	// Python-level on PyPy; see PyJPClass_initType.
 	{ Py_tp_getattro, (void*) PyJPClass_getattro},
+#endif
 	{ Py_tp_setattro, (void*) PyJPClass_setattro},
 	{ Py_tp_methods, (void*) classMethods},
 	{ Py_tp_getset, (void*) classGetSets},
@@ -1462,6 +1480,54 @@ void PyJPClass_initType(PyObject* module)
 	JPPyObject bases = JPPyTuple_Pack(&PyType_Type);
 	PyJPClass_Type = (PyTypeObject*) PyType_FromSpecWithBases(&classSpec, bases.get());
 	JP_PY_CHECK();
+#if defined(PYPY_VERSION)
+	{
+		// PyPy segfaults when it calls a C slot or C method of _JClass on a
+		// class it is still creating.  A custom mro is called there, and PyPy
+		// then checks it through the metatype's getattro, so both are Python
+		// functions on PyPy, with the logic of PyJPClass_mro and
+		// PyJPClass_getattro.
+		static const char *src =
+				"_get = type.__getattribute__\n"
+				"def mro(cls):\n"
+				"    bases = [cls]\n"
+				"    i = 0\n"
+				"    while i < len(bases):\n"
+				"        for b in _get(bases[i], '__bases__'):\n"
+				"            if not any(x is b for x in bases):\n"
+				"                bases.append(b)\n"
+				"        i += 1\n"
+				"    out = []\n"
+				"    while bases:\n"
+				"        front = bases.pop(0)\n"
+				"        for other in bases:\n"
+				"            if any(front is x for x in _get(other, '__bases__')):\n"
+				"                bases.append(front)\n"
+				"                front = None\n"
+				"                break\n"
+				"        if front is not None:\n"
+				"            out.append(front)\n"
+				"            nxt = _get(front, '__base__')\n"
+				"            if nxt is not None:\n"
+				"                bases = [x for x in bases if x is not nxt]\n"
+				"                bases.insert(0, nxt)\n"
+				"    return tuple(out)\n"
+				"def __getattribute__(cls, name):\n"
+				"    attr = _get(cls, name)\n"
+				"    if name[:1] == '_' or not isinstance(attr, property):\n"
+				"        return attr\n"
+				"    raise AttributeError(\"Field '%s' is static\" % name)\n";
+		JPPyObject globals = JPPyObject::call(PyDict_New());
+		PyDict_SetItemString(globals.get(), "__builtins__", PyEval_GetBuiltins());
+		JPPyObject res = JPPyObject::call(PyRun_String(src, Py_file_input, globals.get(), globals.get()));
+		for (const char *fn_name : {"mro", "__getattribute__"})
+		{
+			PyObject *fn = PyDict_GetItemString(globals.get(), fn_name);
+			if (fn == nullptr || PyObject_SetAttrString((PyObject*) PyJPClass_Type, fn_name, fn) < 0)
+				JP_RAISE_PYTHON();
+		}
+	}
+#endif
 
 	PyObject *doc = PyJP_NewUnboundSafeGetSet((getter) PyJPClass_getDoc, (setter) PyJPClass_setDoc);
 	JP_PY_CHECK();
@@ -1595,6 +1661,19 @@ JPPyObject PyJPClass_getBases(JPJavaFrame &frame, JPClass* cls)
 	// Pack into a tuple
 	JPPyObject result = JPPyObject::call(PyList_New(count));
 	unsigned int i = 0;
+#if defined(PYPY_VERSION)
+	// PyPy checks that the bases are C3-consistent even when the metaclass
+	// has its own mro, and it rejects interfaces listed before a superclass
+	// that implements them.  Put the superclass first.
+	if (super != nullptr)
+	{
+		PyList_SetItem(result.get(), i++, PyJPClass_create(frame, super).keep());
+	}
+	for (auto itf : baseItf)
+	{
+		PyList_SetItem(result.get(), i++, PyJPClass_create(frame, itf).keep());
+	}
+#else
 	for (; i < baseItf.size(); i++)
 	{
 		PyList_SetItem(result.get(), i, PyJPClass_create(frame, baseItf[i]).keep());
@@ -1603,6 +1682,7 @@ JPPyObject PyJPClass_getBases(JPJavaFrame &frame, JPClass* cls)
 	{
 		PyList_SetItem(result.get(), i++, PyJPClass_create(frame, super).keep());
 	}
+#endif
 	if (!baseType.isNull())
 	{
 		PyList_SetItem(result.get(), i++, baseType.keep());
@@ -1686,7 +1766,11 @@ void PyJPClass_hook(JPJavaFrame &frame, JPClass* cls)
 
 	JP_TRACE("type new");
 	// Create the type using the meta class magic
+#if defined(PYPY_VERSION)
+	JPPyObject vself = JPPyObject::call(PyObject_Call((PyObject*) PyJPClass_Type, rc.get(), PyJPClassMagic));
+#else
 	JPPyObject vself = JPPyObject::call(PyJPClass_Type->tp_call((PyObject*) PyJPClass_Type, rc.get(), PyJPClassMagic));
+#endif
 	auto *self = (PyJPClass*) vself.get();
 
 	// Attach the javaSlot
