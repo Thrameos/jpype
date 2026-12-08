@@ -9,7 +9,7 @@ The commits titled "PyPy study: ..." are every change made to get the suite runn
 (native/ and jpype/); the rest of the branch is master and #1737. They are study
 workarounds, not proposed fixes. They leave CPython unchanged (see "CPython" below).
 
-`results.tsv` is the final per-file run: test file, exit code, pytest summary line.
+`results.tsv` is the final per-file run (with numpy): test file, exit code, pytest summary line.
 
 ## Result
 
@@ -20,11 +20,14 @@ collects no tests on either interpreter and is left out of the file counts.
 |---|---|---|---|---|---|
 | First run that started the JVM | 43 | 12 | 46 | 457 | 537 |
 | After the built-in slot workarounds | 45 | 44 | 12 | 920 | 686 |
-| Final | 83 | 17 | 1 | 1713 | 33 |
+| Final, without numpy | 83 | 17 | 1 | 1713 | 33 |
+| Final, with numpy 2.4.6 | 83 | 17 | 1 | 1892 | 33 |
 
 The logs of the first two runs were not kept. Part of the drop in errors after the second
 run is the SQL test jars being copied into `lib/`, a setup omission, not a PyPy issue.
-417 tests were skipped in the final run, most because numpy was not installed for PyPy.
+Without numpy 417 tests were skipped; with it, 238. With numpy, test_buffer fails once
+(P11) and test_sql_h2 passed (its failure is intermittent), so the counts stay the same.
+`results.tsv` is the run with numpy.
 
 ## Reproducing
 
@@ -110,6 +113,19 @@ P9. **A `pickle.Unpickler` subclass cannot call `pickle.Unpickler.__init__`**
 
 P10. **`PyObject_GetBuffer(bytes, PyBUF_WRITABLE)` raises ValueError, not BufferError.**
     `c-api-probes/wbuf.c`, `run_wbuf.py`. One test_fault assertion.
+
+P11. **Copying a strided buffer exported from C ignores the strides.** For a buffer of
+    shape (3,) and stride 8 over the ints 0..5, `memoryview.tobytes()` and `bytes()` give
+    0, 1, 2 instead of 0, 2, 4; `tolist()` and numpy read it correctly, and a strided
+    memoryview sliced in Python copies correctly (`c-api-probes/strided.c`,
+    `run_strided.py`). Silent wrong data: `bytes(JArray(JInt)(...)[::2])` (test_buffer
+    testSlice, which runs only with numpy). Not worked around.
+
+## PyPy 3.12 (v8.1.1)
+
+PyPy v8.1.1 (2026-12-03) dropped Python 3.11. Every reproduction, run on PyPy 3.12.15
+(v8.1.1): P9 and P10 are fixed there; P1 to P8 and P11 behave as on 3.11. JPype itself has
+not been built on 3.12 yet.
 
 ## JPype portability (code that assumes CPython)
 
