@@ -123,9 +123,30 @@ P11. **Copying a strided buffer exported from C ignores the strides.** For a buf
 
 ## PyPy 3.12 (v8.1.1)
 
-PyPy v8.1.1 (2026-12-03) dropped Python 3.11. Every reproduction, run on PyPy 3.12.15
-(v8.1.1): P9 and P10 are fixed there; P1 to P8 and P11 behave as on 3.11. JPype itself has
-not been built on 3.12 yet.
+PyPy v8.1.1 (2026-12-03) dropped Python 3.11. On PyPy 3.12.15 (v8.1.1) every
+reproduction was run again: P9 and P10 are fixed; P1 to P8 and P11 behave as on 3.11.
+
+JPype builds against it unchanged and runs (no numpy: there is no PyPy 3.12 numpy wheel
+yet). Results in `results-pypy312.tsv`:
+
+| Run | files pass | files fail | files abort | passed | failed+errors |
+|---|---|---|---|---|---|
+| PyPy 3.12 v8.1.1, without numpy | 84 | 16 | 1 | 1719 | 28 |
+
+Compared with 3.11: test_pickle and test_fault pass (P9, P10), test_gc_reflection has one
+failure fewer, and two failures are new:
+
+P12. **`PySequence_Size` and `PySequence_GetItem` refuse a type that has `sq_length`.**
+    For a C heap type with `sq_length`, `mp_subscript` and `mp_ass_subscript` (the slots of
+    JPype's array type), and for a Python subclass of it, PyPy 3.12 v8.1.1 raises
+    "'X' is not a sequence" from `PySequence_Size`; CPython and PyPy 3.11 return the
+    length. `PySequence_GetItem` raises on PyPy 3.12 and CPython, and works on PyPy 3.11
+    (`c-api-probes/seqsub.c`, `run_seqsub.py`). `PyObject_Length` works on all three.
+    Hit by `JArray(JDouble)(other_array[0:2])` and `a[1:3] = b[1:4]` (two test_array
+    failures on 3.12). This probe also shows `PySequence_Check` false on CPython for that
+    shape, so why JPype's array classes pass it on CPython (P6) is still unexplained.
+
+- test_leak testInvokeLeak ("Potential leak found") fails on 3.12; not examined yet.
 
 ## JPype portability (code that assumes CPython)
 
