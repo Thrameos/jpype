@@ -1,6 +1,6 @@
 # int.__int__(self) / int.__index__(self) on an int subclass that overrides
 # __int__ dispatch back to the override on PyPy (RecursionError); CPython
-# returns the plain int.  float.__float__/float.__int__ are fine on both.
+# returns the plain int.
 import sys
 class I(int):
     def __int__(self): return int.__int__(self)

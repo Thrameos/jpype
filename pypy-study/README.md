@@ -3,113 +3,151 @@
 Target: PyPy 3.11.15 (PyPy 7.3.23), JDK 17, JPype master 95ba5d3c plus #1737
 (fix/jmethod-own-type, which removes the FunctionType base of `_JMethod`). Setup: `uv python
 install pypy3.11`, a venv, `pip install -e .`, then copy `native/_jpype.so` to
-`site-packages/_jpype.pypy311-pp73-x86_64-linux-gnu.so` (portability item 2).
+`site-packages/_jpype.pypy311-pp73-x86_64-linux-gnu.so` (J2).
 
-The commits on this branch after the merge of #1737 are every change made to get the suite
-running (native/ and jpype/). All native changes sit under `#if defined(PYPY_VERSION)` and
-the Python changes test `sys.implementation.name`, so the CPython path is unchanged. They
-are study workarounds, not proposed fixes.
+The commits titled "PyPy study: ..." are every change made to get the suite running
+(native/ and jpype/); the rest of the branch is master and #1737. They are study
+workarounds, not proposed fixes. They leave CPython unchanged (see "CPython" below).
 
 `results.tsv` is the final per-file run: test file, exit code, pytest summary line.
 
 ## Result
 
-Per-file pytest run (`-p no:randomly`, each file in its own process):
+Per-file pytest run (`-p no:randomly`, each test file in its own process). test_opts
+collects no tests on either interpreter and is left out of the file counts.
 
 | Run | files pass | files fail | files abort | passed | failed+errors |
 |---|---|---|---|---|---|
 | First run that started the JVM | 43 | 12 | 46 | 457 | 537 |
-| After builtin-slot fixes (5-8) | 45 | 44 | 12 | 920 | 686 |
+| After the built-in slot workarounds | 45 | 44 | 12 | 920 | 686 |
 | Final | 83 | 17 | 1 | 1713 | 33 |
 
-(The big drop in errors between runs 2 and 3 is also the SQL test jars being copied into
-`lib/`; that was a setup omission, not a PyPy issue.)
+The logs of the first two runs were not kept. Part of the drop in errors after the second
+run is the SQL test jars being copied into `lib/`, a setup omission, not a PyPy issue.
+417 tests were skipped in the final run, most because numpy was not installed for PyPy.
 
-## Findings
+## Reproducing
 
-Each has a standalone reproduction (no JPype) unless marked otherwise. `c-api-probes/*.c`
-build with `gcc -shared -fPIC -I<pypy include> X.c -o X.pypy311-pp73-x86_64-linux-gnu.so`
-(and `$(python3.12-config --includes)` / `--extension-suffix` for CPython), then run the
-matching `run_*.py` under both interpreters. Paths below are relative to this directory.
+`./run_probes.sh python3.12 out-cpython` and `./run_probes.sh pypy3.11 out-pypy` build
+every C probe for that interpreter, run each `run_*.py`, the metatype variants and the
+pure-Python scripts, and print the output with each exit status. Compare the two outputs.
+None of them uses JPype, except `signal-stress/stress.py`.
 
-### PyPy bugs or deviations (candidates to report upstream to PyPy)
+## PyPy bugs or deviations (candidates to report to PyPy)
 
-4. **Crash: C slot/method of a metatype called on a class still being created.** A C `mro`
-   method crashes in `type_attach` (create_ref of the half-built type); so does a Python
-   mro plus a C `tp_getattro` (via `validate_custom_mro`). `metatype-mro/meta_mro.c`,
-   `meta_getattro.c`, `run.py`, `run2.py`. Workaround: mro and `__getattribute__` in Python.
-5. **C3 enforced even with a custom mro.** PyPy rejects bases that are not C3-consistent
-   ("cycle among base classes") even when the metaclass defines `mro()`. CPython does not
-   check. `pure-python/custom_mro2.py`. Java allows hierarchies with no C3 order at all:
-   `jpype.mro.MultipleInterfaces implements ICombined1, ICombined2` with
-   `ICombined1 extends IA, IB` / `ICombined2 extends IB, IA` cannot be represented on PyPy
-   by any base order. That is the one remaining aborting file (test_mro), and the abort
-   after the TypeError is finding 4 again (finalizer on the half-built class).
-   Workaround for everything else: superclass first, then drop any base another base
-   already derives from (`jpype/_jclass.py` `_jclassPre`, PyPy only).
-8. **Builtin slots that are NULL or re-dispatch.** NULL on PyPy: `PyType_Type.tp_traverse`,
-   `tp_clear`, `PyLong_Type`/`PyFloat_Type`/`PyUnicode_Type.tp_richcompare`
-   (`c-api-probes/slots.c`). The non-NULL ones (`PyBaseObject_Type.tp_getattro`, int/float
-   `tp_repr`/`tp_str`/`tp_hash`, `nb_int` ...) dispatch through `type(self)` again and land
-   back in the subclass override, so calling `PyLong_Type.tp_repr(self)` from a JPype
-   override recurses (`getattro_probe.c`). Workaround: call the base method by name
-   (`int.__repr__(self)`) on PyPy (`PYJP_BASE_*` macros in pyjp.h).
-9. **`int.__int__(self)` / `int.__index__(self)` re-dispatch to the subclass override**
-   (RecursionError); `float.__float__`/`float.__int__` do not. `pure-python/int_subclass.py`.
-   Workaround: `int.__add__(self, 0)`.
-10. **`PyUnicode_Concat(str_subclass, str)` dispatches to the subclass's `nb_add`.**
-    `c-api-probes/capi2.c` + `run_capi2.py`. Hit by `JChar("x") + "test"`.
-    Workaround: `str.__add__`.
-11. **`PySequence_Check` is false for a Python subclass of a C heap type that only has
-    `mp_subscript`, even when the subclass defines `__getitem__` in Python.** CPython says
-    true for the latter. `c-api-probes/seqcheck.c` + `run_seqcheck{,2,3}.py`. Hit by
-    `a[1:3] = b[1:4]` and `JArray(JDouble)(other_array)` ("can only assign a sequence").
-12. **Buffer shape taken from an overridden `__len__`.** For `class q(bytes): __len__ ->
-    5` around 3 bytes, PyPy's `PyObject_GetBuffer` reports `shape[0] == 5`; CPython reports
-    3. JPype trusts the shape, so `JArray(JInt)(5)[:] = q(...)` reads 2 bytes past the
-    buffer and stores them (zeros in practice) instead of raising "mismatched size".
-    `c-api-probes/capi3.c` + `run_capi3.py`. 7 primitive-array test failures. Not patched.
-13. **`PyErr_CheckSignals()` does not deliver a signal requested by
-    `_thread.interrupt_main()`;** it is raised later at a bytecode boundary.
-    `c-api-probes/checksig.c` + `run_checksig.py`. JPype's SIGINT design relies on it:
-    the signal is recorded, then the main thread is `Thread.interrupt()`ed, and
-    `JPJavaError::toPython` returns early on `PyErr_CheckSignals()`. On PyPy the check
-    passes, the conversion makes Java calls with the interrupt flag set, one throws
-    `InterruptedException: sleep interrupted` (JPypeContext.clearInterrupt), and the
-    `catch(...)` in `JPJavaError::toPython` fail-fasts the process.
-    `signal-stress/stress.py 10` aborts every run on PyPy. Same harness on CPython 3.12
-    (master build): 3 runs of 10 s, ~140k conversions and ~35k interrupts each, no failure.
-    Not patched. Both test_signals failures.
-14. **`pickle.Unpickler` subclass calling `pickle.Unpickler.__init__` fails**
-    (`_pickle.Unpickler` has only `__new__`). `pure-python/unpickler_subclass.py`.
-    All test_pickle failures (`jpype.pickle.JUnpickler`). Not patched.
-15. `PyObject_GetBuffer(bytes, PyBUF_WRITABLE)` raises ValueError, not BufferError
-    (test_fault, one assertion).
+P1. **Crash: a C slot of a metatype called on a class still being created.** A C `mro`
+    method crashes in `type_attach` (`create_ref` of the half-built type); so does a
+    Python `mro` together with a C `tp_getattro` (through `validate_custom_mro`).
+    `metatype-mro/`: the three `.c` files all define module `meta`, so each is built in
+    its own directory. On PyPy `meta_mro.c` crashes with `run.py call`, `run.py hand` and
+    `run2.py cmro`; `meta_getattro.c` crashes with `run2.py pymro`; `meta.c` (no C `mro`
+    or `tp_getattro`) runs. All run on CPython. JPype workaround: `mro` and
+    `__getattribute__` of the metaclass defined in Python on PyPy.
 
-### JPype portability (code that assumes CPython)
+P2. **C3 order enforced even with a custom `mro()`.** PyPy rejects bases that have no C3
+    order even when the metaclass defines `mro()`; CPython uses the custom `mro()` without
+    checking. `pure-python/custom_mro2.py` (`custom_mro.py` is the same hierarchy in a
+    C3-consistent order, which works on both). Java allows hierarchies with no C3 order:
+    `jpype.mro.MultipleInterfaces implements ICombined1, ICombined2` with
+    `ICombined1 extends IA, IB` and `ICombined2 extends IB, IA` cannot be represented on
+    PyPy with any order of bases. That is the one file that still aborts (test_mro): the
+    TypeError, then a SIGABRT while the half-built class is finalized, which is not
+    isolated without JPype. JPype workaround for every other hierarchy: superclass first
+    (`PyJPClass_getBases`, native/python/pyjp_class.cpp), then drop any base that another
+    base already derives from (`_jclassPre`, jpype/_jclass.py).
 
-1. **Compile: direct struct access** - `func_code`, `im_func`, PyLong digits,
-   `PyBaseExceptionObject::args`, `PyErr_SetInterruptEx`. Public API in the patch.
-   (My first `args` replacement read `self.args`, which is a Python property over `_args`,
-   and recursed; the patch reads `BaseException.args` through its descriptor.)
-2. **Extension filename has no SOABI.** native/CMakeLists.txt uses
-   `Python3_add_library(_jpype MODULE ...)` without `WITH_SOABI` and forces
-   `SUFFIX ".so"`; PyPy only imports the tagged name. Worked around by copying.
-3. **Direct slot calls / identity sentinels.** `PyJPClass_Type->tp_call` is NULL; sentinel
-   kwargs dicts compared by identity are copied by PyPy. `Py_TYPE(self)->tp_new` on a
-   runtime-created array class is NULL too (array slicing). All replaced by calls through
-   the object protocol on PyPy.
-6. **`gc.callbacks` does not exist** (PyPy has `gc.hooks`). JPype's GC linkage is skipped
-   on PyPy in the patch, so Java/Python GC coordination is off there.
-7. #1737 removed the "function is not an acceptable base type" blocker (`_JMethod`).
+P3. **Built-in slots that are NULL.** `PyType_Type.tp_traverse` and `tp_clear`, and
+    `tp_richcompare` of `PyLong_Type`, `PyFloat_Type` and `PyUnicode_Type`
+    (`c-api-probes/slots.c`, `run_slots.py`). JPype workaround: skip the NULL
+    `tp_traverse`/`tp_clear` of the type base, and compare through `int.__lt__` and so on
+    (`PYJP_BASE_RICHCOMPARE` in pyjp.h).
 
-### Test-suite assumptions (not JPype bugs)
+P4. **`nb_int` of `int` dispatches back to the subclass.** Calling
+    `PyLong_Type.tp_as_number->nb_int(self)` from a subclass's own `nb_int` recurses on
+    PyPy (RecursionError), from the C type and from a Python subclass of it. The same calls
+    for `tp_repr`, `tp_str`, `tp_hash`, `nb_index`, `float`'s `tp_repr`, `str`'s
+    `tp_repr` and `object`'s `tp_getattro` do not (`c-api-probes/redispatch.c`,
+    `run_redispatch.py`). From Python, `int.__int__(self)` and `int.__index__(self)` in an
+    `__int__` override recurse too (`pure-python/int_subclass.py`). JPype workaround:
+    `int.__add__(self, 0)`.
 
-- `sys.getrefcount`, `gc.is_tracked`, `gc.callbacks`, `__sizeof__` missing: test_proxy,
-  test_thread, test_typerefs, test_gc_reflection, test_gcfree_leaves.
-- Deferred finalization (no refcounting): test_leak2 (4, Tracer counts 100 live) and
-  test_sql_h2 testReinsertFetchedClob (in-memory table from an unclosed connection).
-- test_opts collects no tests (rc 5) on both interpreters' per-file runs.
+P5. **`PyUnicode_Concat(str_subclass, str)` dispatches to the subclass's `nb_add`.**
+    `c-api-probes/capi2.c`, `run_capi2.py`. Hit by `JChar("x") + "test"`. JPype workaround:
+    `str.__add__`.
+
+P6. **`PySequence_Check` differs for subclasses of a C type with `mp_subscript`.** For a
+    C heap type with `mp_subscript` and `sq_length`, a Python subclass that defines
+    `__getitem__` is a sequence on CPython and not on PyPy (`c-api-probes/seqcheck.c`,
+    `run_seqcheck2.py`; `run_seqcheck.py` and `run_seqcheck3.py` are cases that agree).
+    In JPype, `PySequence_Check` of a Java array is true on CPython and false on PyPy,
+    which breaks `a[1:3] = b[1:4]` and `JArray(JDouble)(other_array)` ("can only assign a
+    sequence"). The JPype case is not yet reduced to a standalone probe. JPype workaround:
+    accept JPype arrays explicitly in `JPArray::setRange`.
+
+P7. **Buffer shape taken from an overridden `__len__`.** For `class q(bytes)` with
+    `__len__` returning 5 around 3 bytes, PyPy's `PyObject_GetBuffer` reports
+    `shape[0] == 5`; CPython reports 3 (`c-api-probes/capi3.c`, `run_capi3.py`). JPype
+    trusts the shape, so `JArray(JInt)(5)[:] = q(...)` reads 2 bytes past the buffer and
+    stores them instead of raising "mismatched size". 7 primitive-array test failures. Not
+    worked around.
+
+P8. **`PyErr_CheckSignals()` does not deliver a signal requested by
+    `_thread.interrupt_main()`;** the KeyboardInterrupt comes later, at a bytecode
+    boundary (`c-api-probes/checksig.c`, `run_checksig.py`). CPython JPype requests the
+    signal with `PyErr_SetInterruptEx`, which PyPy lacks; on PyPy the branch uses
+    `_thread.interrupt_main()` instead. JPype's SIGINT handling then interrupts the main
+    Java thread and relies on `PyErr_CheckSignals()` in `JPJavaError::toPython` to return
+    early. On PyPy the check finds nothing, the conversion makes Java calls with the
+    interrupt flag set, one throws `InterruptedException: sleep interrupted`
+    (JPypeContext.clearInterrupt), and the `catch(...)` in `JPJavaError::toPython`
+    fail-fasts the process. `signal-stress/stress.py 10` (uses JPype) aborts every run on
+    PyPy; on CPython 3.12, 3 runs of 10 s (about 140k conversions and 35k interrupts each)
+    had no failure. Both test_signals failures. Not worked around.
+
+P9. **A `pickle.Unpickler` subclass cannot call `pickle.Unpickler.__init__`**
+    (`_pickle.Unpickler` has only `__new__`). `pure-python/unpickler_subclass.py`. All
+    test_pickle failures (`jpype.pickle.JUnpickler`). Not worked around.
+
+P10. **`PyObject_GetBuffer(bytes, PyBUF_WRITABLE)` raises ValueError, not BufferError.**
+    `c-api-probes/wbuf.c`, `run_wbuf.py`. One test_fault assertion.
+
+## JPype portability (code that assumes CPython)
+
+J1. **Direct struct access** does not compile: `func_code`, `im_func`, PyLong digits,
+    `PyBaseExceptionObject::args`, `PyErr_SetInterruptEx`. Replaced with public API on
+    PyPy. (`args` is read through `BaseException.args`'s descriptor: the Python exception
+    class's `args` property reads `_args`, which would land back in the replacement.)
+
+J2. **The extension filename has no ABI tag.** native/CMakeLists.txt uses
+    `Python3_add_library(_jpype MODULE ...)` without `WITH_SOABI` and forces
+    `SUFFIX ".so"`; PyPy only imports the tagged name. Worked around by copying the file.
+
+J3. **Slot pointers called directly, and sentinel dicts compared by identity.**
+    `PyJPClass_Type->tp_call` is NULL on PyPy, and so is `Py_TYPE(self)->tp_new` of an
+    array class made at run time (array slicing); both are called through the object
+    protocol on PyPy. PyPy copies the keyword dicts JPype passes as sentinels, so on PyPy
+    the sentinels carry a marker key that is checked instead of identity.
+
+J4. **`gc.callbacks` does not exist** (PyPy has `gc.hooks`). The GC link is skipped on
+    PyPy, so Java and Python garbage collection are not coordinated there.
+
+J5. #1737 removes the "function is not an acceptable base type" error (`_JMethod`).
+
+## CPython
+
+The branch does not change CPython behaviour. Native changes are under
+`#if defined(PYPY_VERSION)`, except checks that never fire on CPython: NULL tests on
+`tp_traverse`/`tp_clear` of the type base (always set on CPython) and a block scope in
+`JPGarbageCollection::init` that releases two references a little earlier. The Python
+change tests `sys.implementation.name`.
+
+## Test-suite assumptions (not JPype bugs)
+
+- `sys.getrefcount`, `gc.is_tracked`, `gc.callbacks` and `__sizeof__` missing:
+  test_proxy, test_thread, test_typerefs, test_gc_reflection, test_gcfree_leaves.
+- Deferred finalization (no reference counting): test_leak2 (4; the Tracer counts 100
+  live objects) and, intermittently, test_sql_h2 testReinsertFetchedClob (an in-memory
+  table kept by an unclosed connection).
 
 ## Not problems on PyPy (tested)
 
@@ -118,9 +156,6 @@ C metatypes with extra C fields created from a spec; JPype's pre-3.12 hand-built
 
 ## Open threads
 
-- Source sweep for the remaining PyPy-hostile patterns (borrowed references held across
-  calls, struct access, late slot changes, GC-timing assumptions).
-- The `seq[i].get()` dangling pointer in `JPIntType::setArrayRange` and the short, long
-  and byte versions is already known: issue #1693, fix PR #1698 (open, in future). Confirmed
-  again on 2026-12-07: 1.7.1 crashes in `_PyObject_LookupSpecial`, and the future build
-  reads each item before it is freed.
+- Sweep the source for the remaining PyPy-hostile patterns (borrowed references held
+  across calls, struct access, late slot changes, GC-timing assumptions).
+- Run the tests skipped for want of numpy.
