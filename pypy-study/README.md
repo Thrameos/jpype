@@ -22,6 +22,7 @@ collects no tests on either interpreter and is left out of the file counts.
 | After the built-in slot workarounds | 45 | 44 | 12 | 920 | 686 |
 | Final, without numpy | 83 | 17 | 1 | 1713 | 33 |
 | Final, with numpy 2.4.6 | 83 | 17 | 1 | 1892 | 33 |
+| With the C3 fallback (P2), numpy | 84 | 17 | 0 | 1896 | 33 |
 
 The logs of the first two runs were not kept. Part of the drop in errors after the second
 run is the SQL test jars being copied into `lib/`, a setup omission, not a PyPy issue.
@@ -53,11 +54,16 @@ P2. **C3 order enforced even with a custom `mro()`.** PyPy rejects bases that ha
     C3-consistent order, which works on both). Java allows hierarchies with no C3 order:
     `jpype.mro.MultipleInterfaces implements ICombined1, ICombined2` with
     `ICombined1 extends IA, IB` and `ICombined2 extends IB, IA` cannot be represented on
-    PyPy with any order of bases. That is the one file that still aborts (test_mro): the
+    PyPy with any order of bases. Before the fallback below, test_mro aborted: the
     TypeError, then a SIGABRT while the half-built class is finalized, which is not
-    isolated without JPype. JPype workaround for every other hierarchy: superclass first
-    (`PyJPClass_getBases`, native/python/pyjp_class.cpp), then drop any base that another
-    base already derives from (`_jclassPre`, jpype/_jclass.py).
+    isolated without JPype. JPype workarounds: superclass first (`PyJPClass_getBases`,
+    native/python/pyjp_class.cpp), then drop any base that another base already derives
+    from (`_jclassPre`, jpype/_jclass.py). If the bases still have no C3 order, the last
+    interfaces are dropped until they do and the Python members of each dropped interface
+    (customizer methods, constants, nested classes) are copied into the class
+    (`_c3Bases`). isinstance and issubclass are unaffected, as JPype's metaclass asks
+    Java; test_mro now checks them, a constant, a default method and a customizer method
+    across such a hierarchy, and passes on both PyPys.
 
 P3. **Built-in slots that are NULL.** `PyType_Type.tp_traverse` and `tp_clear`, and
     `tp_richcompare` of `PyLong_Type`, `PyFloat_Type` and `PyUnicode_Type`
@@ -132,6 +138,9 @@ yet). Results in `results-pypy312.tsv`:
 | Run | files pass | files fail | files abort | passed | failed+errors |
 |---|---|---|---|---|---|
 | PyPy 3.12 v8.1.1, without numpy | 84 | 16 | 1 | 1719 | 28 |
+| With the C3 fallback (P2) | 84 | 17 | 0 | 1722 | 29 |
+
+(test_sql_h2's one failure comes and goes on both PyPys: see "Test-suite assumptions".)
 
 Compared with 3.11: test_pickle and test_fault pass (P9, P10), test_gc_reflection has one
 failure fewer, and two failures are new:

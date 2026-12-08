@@ -19,6 +19,14 @@ from jpype.types import *
 from jpype import java
 import sys
 import common
+import jpype
+
+
+# A Python member on an interface of a hierarchy with no C3 order.
+@jpype.JImplementationFor("jpype.mro.ICombined2")
+class _ICombined2Customizer:
+    def fromPython(self):
+        return "py2"
 
 
 class MroTestCase(common.JPypeTestCase):
@@ -28,3 +36,23 @@ class MroTestCase(common.JPypeTestCase):
     def testMultipleInterfaces(self):
         j = JClass("jpype.mro.MultipleInterfaces")
         myinstance = j()
+
+    def testMultipleInterfacesIsInstance(self):
+        # Java allows interfaces in orders no C3 linearization satisfies.
+        j = JClass("jpype.mro.MultipleInterfaces")
+        obj = j()
+        for name in ("IA", "IB", "ICombined1", "ICombined2"):
+            iface = JClass("jpype.mro." + name)
+            with self.subTest(name=name):
+                self.assertTrue(issubclass(j, iface))
+                self.assertIsInstance(obj, iface)
+
+    def testMultipleInterfacesMembers(self):
+        # Fields, default methods and Python members of every interface
+        # are reachable.
+        j = JClass("jpype.mro.MultipleInterfaces")
+        obj = j()
+        self.assertEqual(j.VALUE2, 2)
+        self.assertEqual(obj.VALUE2, 2)
+        self.assertEqual(obj.two(), 2)
+        self.assertEqual(obj.fromPython(), "py2")
