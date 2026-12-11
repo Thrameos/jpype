@@ -66,6 +66,34 @@ class ShutdownSignalWarningTest(unittest.TestCase):
         self.assertIn(b"done", result.stdout)
         self.assertNotIn(b"signal handlers were replaced", result.stderr)
 
+    def testConcurrentShutdown(self):
+        # Several threads calling shutdownJVM() at once must destroy the JVM
+        # once: the claim is taken before DestroyJavaVM, which runs with the
+        # GIL released, so a second caller returns instead of destroying it
+        # again.
+        script = (
+            "import threading, jpype\n"
+            "jpype.startJVM(convertStrings=False)\n"
+            "barrier = threading.Barrier(6)\n"
+            "errors = []\n"
+            "def work():\n"
+            "    barrier.wait()\n"
+            "    try:\n"
+            "        jpype.shutdownJVM()\n"
+            "    except Exception as ex:\n"
+            "        errors.append(ex)\n"
+            "threads = [threading.Thread(target=work) for _ in range(6)]\n"
+            "for t in threads: t.start()\n"
+            "for t in threads: t.join()\n"
+            "print('done', len(errors))\n"
+        )
+        for _ in range(5):
+            result = subprocess.run([sys.executable, "-c", script],
+                                    stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, timeout=120)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(b"done", result.stdout)
+
     def testRestoreWarning(self):
         if sys.platform == "win32":
             raise unittest.SkipTest("POSIX signal handling only")
