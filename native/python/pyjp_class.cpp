@@ -1804,6 +1804,17 @@ JPPyObject PyJPClass_getBases(JPJavaFrame &frame, JPClass* cls)
  * @param cls
  * @return
  */
+// Raise the first error the class's post load step raised, again.
+static void PyJPClass_raiseFailed(JPClass *cls)
+{
+	JPPyObject name = JPPyString::fromStringUTF8(cls->getCanonicalName());
+	JPPyObject args = JPPyTuple_Pack(name.get());
+	// _jclassFailed always raises the recorded error.
+	JPPyObject::call(PyObject_Call(_JClassFailed, args.get(), nullptr));
+	JP_RAISE(PyExc_RuntimeError,
+			"Java class '" + cls->getCanonicalName() + "' failed to initialize");
+}
+
 JPPyObject PyJPClass_create(JPJavaFrame &frame, JPClass* cls)
 {
 	JP_TRACE_IN("PyJPClass_create", cls);
@@ -1821,8 +1832,7 @@ JPPyObject PyJPClass_create(JPJavaFrame &frame, JPClass* cls)
 		// A previous post load failed.  The half built wrapper is retained so
 		// the creating thread can unwind, but it must never escape.
 		if (cls->isHostFailed())
-			JP_RAISE(PyExc_RuntimeError,
-					"Java class '" + cls->getCanonicalName() + "' failed to initialize");
+			PyJPClass_raiseFailed(cls);
 
 		// Either the wrapper does not exist yet, or another thread is still
 		// running the post load step (inner classes, customizers) on it.
@@ -1834,8 +1844,7 @@ JPPyObject PyJPClass_create(JPJavaFrame &frame, JPClass* cls)
 		frame.newWrapper(cls);
 		host = (PyObject*) cls->getHost();
 		if (cls->isHostFailed())
-			JP_RAISE(PyExc_RuntimeError,
-					"Java class '" + cls->getCanonicalName() + "' failed to initialize");
+			PyJPClass_raiseFailed(cls);
 	}
 	return JPPyObject::use(host);
 	JP_TRACE_OUT;
