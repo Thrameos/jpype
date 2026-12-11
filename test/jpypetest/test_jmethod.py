@@ -17,13 +17,14 @@
 # *****************************************************************************
 import functools
 import inspect
+import sys
 import types
 
 import _jpype
 import common
 
 import jpype
-from jpype.types import JClass, JInt
+from jpype.types import JArray, JBoolean, JChar, JClass, JDouble, JInt, JString
 
 # Code from stackoverflow
 # Reference http://stackoverflow.com/questions/13503079/how-to-create-a-copy-of-a-python-function

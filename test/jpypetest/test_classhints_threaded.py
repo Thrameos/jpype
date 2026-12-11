@@ -122,11 +122,14 @@ if sys.argv[2] in ("fail", "fail-java", "late-fail"):
     assert harness.pick(jpype.JString("value")) == "Object"
     assert harness.pick(1) == "Object"
     # The failure is permanent: a later lookup must raise, not return the
-    # half-built wrapper.
+    # half-built wrapper.  A customizer that raised has its first error
+    # raised again.
+    expected = ("intentional class customizer failure"
+                if sys.argv[2] == "late-fail" else "failed to initialize")
     try:
         jpype.JClass(name)
     except RuntimeError as ex:
-        assert "failed to initialize" in str(ex), ex
+        assert expected in str(ex), ex
     else:
         raise AssertionError("failed class was handed out again")
     print("CONVERSION FAIL SAFE", flush=True)
