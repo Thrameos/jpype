@@ -139,6 +139,28 @@ class HtmlParserTestCase(common.JPypeTestCase):
                 self.assertIn("Parameters:\n        value (T): the value", ctor)
                 self.assertIn("Raises:\n        IllegalArgumentException: if empty", ctor)
 
+    def testTypeParamLinkOnly(self):
+        # Only a link to a type variable is reduced to its text; a link to
+        # a member of the documented class is still a method reference.
+        extractor = JClass("org.jpype.javadoc.JavadocExtractor")
+        doc = self.parse(
+            '<html><body><section class="class-description"><hr>'
+            '<div class="type-signature"><span class="modifiers">public class </span>'
+            '<span class="element-name type-name-label">Sample&lt;T&gt;</span></div>'
+            '</section><section class="constructor-details"><ul><li>'
+            '<section class="detail"><h3>Sample</h3>'
+            '<div class="horizontal-scroll"><div class="member-signature">'
+            '<span class="modifiers">public</span>&nbsp;<span class="element-name">Sample</span>'
+            '<span class="parameters">(int&nbsp;value)</span></div>'
+            '<div class="block">Closes via <a href="#close()">close()</a>'
+            ' a value of type <a href="#type-param-T">T</a>.</div></div>'
+            '</section></li></ul></section></body></html>')
+        result = extractor.extractDocument(java.lang.Object.class_, doc)
+        ctor = str(result.ctors)
+        self.assertIn(":meth:`~java.lang.Object.close`", ctor)
+        self.assertIn("value of type T.", ctor)
+        self.assertNotIn("type-param", ctor)
+
     def testMultiByteAcrossBuffer(self):
         # Text is passed on in 1024-byte parts; a character cut between two
         # of them must still decode.
