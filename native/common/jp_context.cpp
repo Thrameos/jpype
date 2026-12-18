@@ -473,10 +473,6 @@ void JPContext::initializeResources(JNIEnv* env, bool interrupt)
 	m_Array_NewInstanceID = frame.GetStaticMethodID(m_Array.get(), "newInstance",
 			"(Ljava/lang/Class;[I)Ljava/lang/Object;");
 
-	// See JPMethod::invoke's isInterface()/IsInstanceOf(...,
-	// m_ReflectProxyClass) check for why this is needed.
-	m_ReflectProxyClass = JPClassRef(frame, frame.FindClass("java/lang/reflect/Proxy"));
-
 	jclass bufferClass = frame.FindClass("java/nio/Buffer");
 	m_Buffer_IsReadOnlyID = frame.GetMethodID(bufferClass, "isReadOnly",
 			"()Z");
@@ -519,6 +515,15 @@ void JPContext::shutdownJVM(bool destroyJVM, bool freeJVM)
 	JP_TRACE_IN("JPContext::shutdown");
 	if (m_JavaVM == nullptr)
 		JP_RAISE(PyExc_RuntimeError, "Attempt to shutdown without a live JVM");
+	// The atexit hook shuts down again after an explicit shutdownJVM().  The
+	// JVM is gone by then, so leave the signal handlers alone and don't
+	// destroy it twice.  The claim is taken before DestroyJavaVM, which runs
+	// with the GIL released, so a concurrent caller returns instead of
+	// destroying the JVM a second time; waiting for the winner could deadlock
+	// on the GIL.
+	if (destroyJVM ? m_Destroyed.exchange(true, std::memory_order_acq_rel)
+			: m_Destroyed.load(std::memory_order_acquire))
+		return;
 	//	if (m_Embedded)
 	//		JP_RAISE(PyExc_RuntimeError, "Cannot shutdown from embedded Python");
 
@@ -536,6 +541,9 @@ void JPContext::shutdownJVM(bool destroyJVM, bool freeJVM)
 			JPPyCallRelease call;
 			m_JavaVM->DestroyJavaVM();
 		}
+		// The Java shutdown hook normally clears m_Running, but it is skipped
+		// if a user shutdown hook throws first; the JVM is gone either way.
+		m_Running = false;
 #ifndef WIN32
 		restorePreJVMSignals();
 #endif

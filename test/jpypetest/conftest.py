@@ -33,11 +33,41 @@ def pytest_addoption(parser):
                      default=False, help="Enable JNI checking")
     parser.addoption('--fast', action="store_true",
                      default=False, help="Skip subrun tests")
+    # Run the whole suite under other startup settings, to find behaviour
+    # that depends on them; CI does so via option_sets in
+    # .github/workflows/build.yml.
+    parser.addoption('--interrupt', action="store", default=None,
+                     choices=("true", "false"),
+                     help="Pass interrupt=True/False to startJVM "
+                          "(default: let JPype decide)")
+    parser.addoption('--jvm-arg', action="append", default=[],
+                     dest="jvm_args", metavar="ARG",
+                     help="Extra JVM argument for startJVM, e.g. -Xrs; "
+                          "may be repeated")
+
+
+def _usesSubTest(code):
+    """Whether a code object, or one nested in it, refers to ``subTest``."""
+    if "subTest" in code.co_names:
+        return True
+    return any(_usesSubTest(c) for c in code.co_consts
+               if isinstance(c, type(code)))
 
 
 def pytest_collection_modifyitems(config, items):
     if config.getoption("--fast"):
         common.fast = True
+    # unittest's subTest keeps its state on the TestCase, which
+    # pytest-run-parallel shares between the threads of one test, so a
+    # concurrent subTest fails at exit with "'NoneType' object has no
+    # attribute 'test_case'".  Run such tests in one thread.  Marking here
+    # also covers tests that arrive later from master without a mark.
+    for item in items if common.threadUnsafeMark else ():
+        func = getattr(getattr(item, "obj", None), "__func__",
+                       getattr(item, "obj", None))
+        code = getattr(func, "__code__", None)
+        if code is not None and _usesSubTest(code):
+            item.add_marker(pytest.mark.thread_unsafe(reason="uses subTest"))
 
 convertStrings = None
 _jvm_started_by_conftest = False
@@ -65,6 +95,8 @@ def _start_jvm(config):
     convertStrings = config.getoption("--convertStrings")
     jacoco = config.getoption("--jacoco")
     checkjni = config.getoption("--checkjni")
+    interrupt = config.getoption("--interrupt")
+    jvm_args = config.getoption("jvm_args")
 
     root = Path(__file__).parent.resolve()
     classes = root / '../classes'
@@ -91,8 +123,10 @@ def _start_jvm(config):
         assert lib_dir.exists()
         jar = (lib_dir / "org.jacoco.agent-0.8.5-runtime.jar").absolute()
         assert jar.exists()
+        # JPypeClassLoader defines some classes (Reflector0) from bytes with no
+        # code source location, which JaCoCo skips unless told otherwise.
         args.append(
-            f"-javaagent:{jar}=destfile=build/coverage/jacoco.exec,includes=org.jpype.*")
+            f"-javaagent:{jar}=destfile=build/coverage/jacoco.exec,includes=org.jpype.*,inclnolocationclasses=true")
         config.issue_config_time_warning(
             UserWarning("using JaCoCo"), stacklevel=2)
 
@@ -100,9 +134,20 @@ def _start_jvm(config):
     jpype.addClassPath(root / "../jar/*")  # jars in test directory.
     classpath_arg %= jpype.getClassPath()
     args.append(classpath_arg)
+    args.extend(jvm_args)
+    kwargs = {"convertStrings": convertStrings}
+    if interrupt is not None:
+        kwargs["interrupt"] = interrupt == "true"
+    if jvm_args or interrupt is not None:
+        logger.info("Extra startup settings: jvm args %s, interrupt=%s",
+                    jvm_args, interrupt)
     _jpype.enableStacktraces(True)
-    jpype.startJVM(jvm_path, *args,
-                   convertStrings=convertStrings)
+    jpype.startJVM(jvm_path, *args, **kwargs)
+    if jacoco:
+        # Write the coverage data again after JPype's shutdown, which runs
+        # concurrently with the agent's own exit hook.
+        jpype.JClass("org.jpype.JPypeContext").getInstance()._addPost(
+            jpype.JClass("jpype.coverage.JacocoDump")())
     _jvm_started_by_conftest = True
 
 

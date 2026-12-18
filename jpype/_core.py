@@ -68,28 +68,39 @@ class JPypeDeprecationWarning(FutureWarning):
         warnings.filterwarnings("ignore", category=jpype.JPypeDeprecationWarning)
     """
 
+_jedi_lock = threading.Lock()
+
+
 def _register_jedi():
-    # Activate jedi tab completion
-    try:
-        from jedi import __version__ as _jedi_version
+    # Activate jedi tab completion.  Adding our types to jedi's global tuple
+    # is a read-modify-write, so it runs under a lock and only adds what is
+    # missing; jedi's own caches are not thread-safe, so completions from
+    # several threads must still be serialized by the caller.
+    with _jedi_lock:
         try:
-            # Jedi < 0.18
-            import jedi.access as _jedi_access
-            if hasattr(_jedi_access, 'ALLOWED_DESCRIPTOR_ACCESS'):
-                _jedi_access.ALLOWED_DESCRIPTOR_ACCESS += (_jpype._JMethod, _jpype._JField)
-        except ModuleNotFoundError:
-            # Jedi >= 0.18 (The "Inference" era)
+            from jedi import __version__ as _jedi_version
             try:
-                import jedi.inference.compiled.access as _jedi_access
-                # Add to ALLOWED_GETITEM_TYPES if it exists
-                current = getattr(_jedi_access, 'ALLOWED_GETITEM_TYPES', ())
-                setattr(_jedi_access, 'ALLOWED_GETITEM_TYPES', current + (_jpype._JMethod, _jpype._JField))
-            except (ModuleNotFoundError, AttributeError):
-                # If Jedi moves things again, we just move on.
-                pass
-    except (ModuleNotFoundError, ImportError):
-        # No Jedi installed, or something went wrong during early lookup
-        pass
+                # Jedi < 0.18
+                import jedi.access as _jedi_access
+                name = 'ALLOWED_DESCRIPTOR_ACCESS'
+                if not hasattr(_jedi_access, name):
+                    return
+            except ModuleNotFoundError:
+                # Jedi >= 0.18 (The "Inference" era)
+                try:
+                    import jedi.inference.compiled.access as _jedi_access
+                except ModuleNotFoundError:
+                    # If Jedi moves things again, we just move on.
+                    return
+                name = 'ALLOWED_GETITEM_TYPES'
+            current = tuple(getattr(_jedi_access, name, ()))
+            missing = tuple(t for t in (_jpype._JMethod, _jpype._JField)
+                            if t not in current)
+            if missing:
+                setattr(_jedi_access, name, current + missing)
+        except (ModuleNotFoundError, ImportError):
+            # No Jedi installed, or something went wrong during early lookup
+            pass
 
 if 'jedi' in sys.modules:
     _register_jedi()
@@ -452,7 +463,7 @@ def startJVM(
             if match:
                 version = int(match.group(1)) - 44
                 raise RuntimeError(
-                    f"{jvmpath} is older than required Java version{version}") from ex
+                    f"{jvmpath} is older than required Java version {version}") from ex
         raise
 
     # Under PEP 810 global lazy imports (python -X lazy_imports=all) a bare
@@ -587,10 +598,20 @@ def _JTerminate():
 
 
 # Android has no shutdownJVM()/_jpype.shutdown at all (DVM can't be
-# stopped mid-process, see doc/android.rst) - only register this hook where
-# there's something for it to call.
-if hasattr(_jpype, 'shutdown'):
-    atexit.register(_JTerminate)
+# stopped mid-process, see doc/android.rst).  The JVM outlives Python there,
+# so stop just the reference queue at exit; otherwise its worker thread can
+# release Python objects while the interpreter is finalizing.  Like the
+# desktop hook, it is skipped when jpype.config.onexit is False.
+def _JStopReferenceQueue():
+    try:
+        import jpype.config
+        if jpype.config.onexit and _jpype.isStarted():
+            _jpype.JClass('org.jpype.ref.JPypeReferenceQueue').getInstance().stopWorker()
+    except Exception:
+        pass  # we are exiting anyway
+
+
+atexit.register(_JTerminate if hasattr(_jpype, 'shutdown') else _JStopReferenceQueue)
 
 
 @deprecated("java.lang.Thread.isAttached")

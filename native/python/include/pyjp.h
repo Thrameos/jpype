@@ -258,7 +258,7 @@ extern PyTypeObject *PyJPChar_Type;
 // instance) safely returns None instead of the raw descriptor object or
 // misinterpreting the type object as an instance of itself. See its
 // definition in pyjp_class.cpp for the full rationale (#1213).
-PyObject* PyJP_NewUnboundSafeGetSet(getter get, setter set);
+PyObject* PyJP_NewUnboundSafeGetSet(PyTypeObject *owner, getter get, setter set);
 
 
 // JPype resources
@@ -272,6 +272,7 @@ extern PyObject *_JException;
 extern PyObject *_JDeprecationWarning;
 extern PyObject *_JClassPre;
 extern PyObject *_JClassPost;
+extern PyObject *_JClassFailed;
 extern PyObject *_JClassDoc;
 extern PyObject *_JMethodDoc;
 extern PyObject *_JMethodAnnotations;
