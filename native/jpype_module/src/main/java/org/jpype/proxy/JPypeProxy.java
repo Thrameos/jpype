@@ -99,16 +99,50 @@ public class JPypeProxy implements InvocationHandler
   private final static int warnAt = Integer.getInteger("jpype.virtual.warn_threads", 1024);
   private final static int max = Integer.getInteger("jpype.virtual.max_threads", 0);
 
-  private static boolean onVirtualThread()
+  private static boolean isVirtualThread(Thread thread)
   {
-    if (!handoff)
+    if (isVirtual == null)
       return false;
     try
     {
-      return (Boolean) isVirtual.invoke(Thread.currentThread());
+      return (Boolean) isVirtual.invoke(thread);
     } catch (Throwable ex)
     {
       return false;
+    }
+  }
+
+  private static boolean onVirtualThread()
+  {
+    return handoff && isVirtualThread(Thread.currentThread());
+  }
+
+  /**
+   * Whether the calling thread may keep its Python thread state from one call
+   * to the next.  A virtual thread shares its carrier with other virtual
+   * threads, and a worker serves many of them, so what one call leaves in the
+   * state (thread locals, context variables) would be seen by the next call
+   * for a different virtual thread.  Every call on such a thread starts with a
+   * new state.
+   */
+  private static boolean keepsThreadState()
+  {
+    Thread thread = Thread.currentThread();
+    return !(thread instanceof Worker) && !isVirtualThread(thread);
+  }
+
+  /** A platform thread that runs callbacks for virtual threads. */
+  private static final class Worker extends Thread
+  {
+
+    Worker(ThreadGroup group, Runnable task, String name)
+    {
+      // Nothing is inherited from the virtual thread that caused it to be
+      // created: not the inheritable thread locals, the group or the context
+      // class loader.
+      super(group, task, name, 0, false);
+      setDaemon(true);
+      setContextClassLoader(ClassLoader.getSystemClassLoader());
     }
   }
 
@@ -131,13 +165,7 @@ public class JPypeProxy implements InvocationHandler
       @Override
       public Thread newThread(Runnable task)
       {
-        // The thread is created on behalf of whichever virtual thread happened
-        // to need one, so nothing may be inherited from it: not the inheritable
-        // thread locals, not the group, and not the context class loader.
-        Thread thread = new Thread(group, task, "JPype-proxy-" + count.incrementAndGet(), 0, false);
-        thread.setDaemon(true);
-        thread.setContextClassLoader(ClassLoader.getSystemClassLoader());
-        return thread;
+        return new Worker(group, task, "JPype-proxy-" + count.incrementAndGet());
       }
     });
   }
@@ -262,7 +290,7 @@ public class JPypeProxy implements InvocationHandler
           final long[] parameterTypes, final Object[] args) throws Throwable
   {
     if (!onVirtualThread())
-      return hostInvoke(context.getContext(), name, instance, returnType, parameterTypes, args, missing);
+      return hostInvoke(context.getContext(), name, instance, returnType, parameterTypes, args, missing, keepsThreadState());
 
     int count = inFlight.incrementAndGet();
     try
@@ -297,7 +325,7 @@ public class JPypeProxy implements InvocationHandler
         worker.setContextClassLoader(loader);
         try
         {
-          return hostInvoke(context.getContext(), name, instance, returnType, parameterTypes, args, missing);
+          return hostInvoke(context.getContext(), name, instance, returnType, parameterTypes, args, missing, false);
         } finally
         {
           worker.setContextClassLoader(previous);
@@ -332,5 +360,5 @@ public class JPypeProxy implements InvocationHandler
   }
 
   private static native Object hostInvoke(long context, String name, long pyObject,
-          long returnType, long[] argsTypes, Object[] args, Object bad);
+          long returnType, long[] argsTypes, Object[] args, Object bad, boolean keepState);
 }

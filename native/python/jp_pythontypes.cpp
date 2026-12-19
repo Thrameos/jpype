@@ -484,9 +484,9 @@ namespace
 	};
 }
 
-JPPyCallAcquire::JPPyCallAcquire()
+JPPyCallAcquire::JPPyCallAcquire(bool keepState)
 {
-	bool keep = PyGILState_GetThisThreadState() == nullptr;
+	bool keep = keepState && PyGILState_GetThisThreadState() == nullptr;
 	m_State = (long) PyGILState_Ensure();
 	if (keep)
 	{
