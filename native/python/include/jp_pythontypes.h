@@ -341,8 +341,13 @@ public:
 class JPPyCallAcquire
 {
 public:
-	/** Acquire the lock. */
-	JPPyCallAcquire();
+	/** Acquire the lock.
+	 *
+	 * @param keepState if false the thread state is not kept for the thread's
+	 * next call, even for a thread that has none, so every call on the thread
+	 * starts with a new one.
+	 */
+	JPPyCallAcquire(bool keepState = true);
 	/* Release the lock. */
 	~JPPyCallAcquire();
 private:

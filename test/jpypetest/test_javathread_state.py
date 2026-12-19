@@ -27,10 +27,12 @@ import subprocess
 import sys
 import threading
 import time
+import unittest
 import weakref
 
 import jpype
 from jpype import JImplements, JOverride
+import subrun
 import common
 
 
@@ -219,3 +221,62 @@ print("clean exit")
                                     capture_output=True, timeout=60)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn(b"clean exit", result.stdout)
+
+
+def _needVirtualThreads():
+    import unittest
+    if jpype.getJVMVersion()[0] < 21:
+        raise unittest.SkipTest("virtual threads need JDK 21 or later")
+
+
+def _runOnVirtualThreads(task, count):
+    Executors = jpype.JClass("java.util.concurrent.Executors")
+    ArrayList = jpype.JClass("java.util.ArrayList")
+    executor = Executors.newVirtualThreadPerTaskExecutor()
+    try:
+        tasks = ArrayList()
+        for _ in range(count):
+            tasks.add(task)
+        for future in executor.invokeAll(tasks):
+            future.get()
+    finally:
+        executor.shutdown()
+
+
+@subrun.TestCase
+class VirtualThreadStateTestCase(unittest.TestCase):
+    """A virtual thread, or the worker that runs its call, never keeps state.
+
+    The state would be shared by every virtual thread that runs on the same
+    carrier or worker, so one request would see the values of another.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        jpype.startJVM()
+        _needVirtualThreads()
+
+    def testNothingSurvivesBetweenCalls(self):
+        probe = _makeProbe()
+        _runOnVirtualThreads(probe, 200)
+        self.assertEqual(probe.kept, {"local": 0, "context": 0, "decimal": 0})
+
+    def testPlatformThreadsStillKeepTheirState(self):
+        probe = _makeProbe()
+        _runOnJavaThread(probe, 50)
+        self.assertEqual(probe.kept["local"], 49)
+
+
+@subrun.TestCase
+class VirtualThreadStateHandoffOffTestCase(unittest.TestCase):
+    """The same holds when the call runs on the virtual thread itself."""
+
+    @classmethod
+    def setUpClass(cls):
+        jpype.startJVM("-Djpype.virtual.handoff=false")
+        _needVirtualThreads()
+
+    def testNothingSurvivesBetweenCalls(self):
+        probe = _makeProbe()
+        _runOnVirtualThreads(probe, 200)
+        self.assertEqual(probe.kept, {"local": 0, "context": 0, "decimal": 0})

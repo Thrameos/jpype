@@ -141,12 +141,13 @@ extern "C" JNIEXPORT jobject JNICALL Java_org_jpype_proxy_JPypeProxy_hostInvoke(
 		jlong returnTypePtr,
 		jlongArray parameterTypePtrs,
 		jobjectArray args,
-		jobject missing)
+		jobject missing,
+		jboolean keepState)
 {
 	JPJavaFrame frame = JPJavaFrame::external(env);
 
 	// We need the resources to be held for the full duration of the proxy.
-	JPPyCallAcquire callback;
+	JPPyCallAcquire callback(keepState != JNI_FALSE);
 	try
 	{
 		JP_TRACE_IN("JPype_InvocationHandler_hostInvoke");
