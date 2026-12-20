@@ -125,18 +125,20 @@ CONVERSION_SCRIPT = textwrap.dedent("""
 
 # A Java daemon thread that is inside a Python proxy when the JVM is shut down.
 PROXY_SCRIPT = textwrap.dedent("""
-    import threading, time, jpype
+    import os, threading, time, jpype
     from jpype import JImplements, JOverride
     jpype.startJVM()
     Thread = jpype.JClass("java.lang.Thread")
     started = threading.Event()
     release = threading.Event()
     resumed = threading.Event()
+    tid = []
 
     @JImplements("java.lang.Runnable")
     class Slow:
         @JOverride
         def run(self):
+            tid.append(threading.get_native_id())
             started.set()
             release.wait()
             resumed.set()
@@ -149,14 +151,75 @@ PROXY_SCRIPT = textwrap.dedent("""
     print("shutdown returned", flush=True)
     release.set()
     assert resumed.wait(20), "proxy never resumed"
-    # Grace period for the abandoned thread to report; not used for ordering.
-    time.sleep(0.5)
+    # The abandoned thread ends itself; wait for the kernel to say so.
+    path = "/proc/self/task/%d" % tid[0]
+    for _ in range(300):
+        if not os.path.exists(path):
+            break
+        time.sleep(0.1)
+    print("thread gone", not os.path.exists(path), flush=True)
     print("main alive", flush=True)
 """)
 
 # The Python class customizer runs inside a Java call into JPype (newWrapper).
-# The JNI barrier is closed while it waits, and then it raises.
+# The JVM is shut down while it waits, and then it raises: converting the
+# error into a Java exception is a call into the dead JVM, from a thread that
+# holds the GIL.
 GATE_SCRIPT = textwrap.dedent("""
+    import os, sys, threading, time, jpype
+    from jpype import JImplementationFor
+    jpype.startJVM()
+    entered = threading.Event()
+    release = threading.Event()
+    raising = threading.Event()
+    finished = threading.Event()
+    tid = []
+
+    @JImplementationFor("java.util.zip.Adler32")
+    class _Custom:
+        def __jclass_init__(cls):
+            tid.append(threading.get_native_id())
+            entered.set()
+            release.wait()
+            raising.set()
+            raise RuntimeError("customizer failed")
+
+    def work():
+        try:
+            jpype.JClass("java.util.zip.Adler32")
+        except BaseException:
+            pass
+        finished.set()
+
+    thread = threading.Thread(target=work, daemon=True)
+    thread.start()
+    assert entered.wait(20), "customizer never started"
+    jpype.shutdownJVM()
+    print("shutdown returned", flush=True)
+    release.set()
+    assert raising.wait(20), "customizer never resumed"
+
+    def state():
+        try:
+            with open("/proc/self/task/%d/stat" % tid[0]) as f:
+                return f.read().rsplit(")", 1)[1].split()[0]
+        except OSError:
+            return "gone"
+
+    # The thread has to be asleep (not on the CPU, not waiting for us) for a
+    # sustained time, and must never come back from the Java call.
+    calm = 0
+    for _ in range(300):
+        calm = calm + 1 if state() in ("S", "gone") else 0
+        if calm >= 10:
+            break
+        time.sleep(0.1)
+    print("parked", calm >= 10 and not finished.is_set(), flush=True)
+    print("main alive", flush=True)
+""")
+
+# Same, but the interface is closed by hand with the JVM still running.
+FORCED_GATE_SCRIPT = textwrap.dedent("""
     import os, sys, threading, time, jpype
     import _jpype
     from jpype import JImplementationFor
@@ -182,10 +245,10 @@ GATE_SCRIPT = textwrap.dedent("""
     assert entered.wait(20), "customizer never started"
     _jpype._closeJNIForTest()
     release.set()
-    for _ in range(200):
+    for _ in range(300):
         if _jpype._parkedCountForTest() == 1:
             break
-        time.sleep(0.05)
+        time.sleep(0.1)
     print("parked", _jpype._parkedCountForTest(), flush=True)
     print("main alive", flush=True)
     # The parked thread holds a monitor that the real shutdown needs.
@@ -193,27 +256,49 @@ GATE_SCRIPT = textwrap.dedent("""
 """)
 
 
-# A thread that keeps the GIL inside C code while the JVM shuts down.
+# Threads that hold the GIL (inside C code) between calls into Java while the
+# JVM shuts down.
 GIL_HOLDER_SCRIPT = textwrap.dedent("""
-    import ctypes, threading, jpype
+    import ctypes, threading, time, jpype
     jpype.startJVM()
     sleep = ctypes.PyDLL(None).usleep      # a PyDLL call keeps the GIL
-    ready = threading.Event()
+    StringBuilder = jpype.JClass("java.lang.StringBuilder")
     stop = threading.Event()
-    ticks = []
+    seen = {}
+    calls = []
+    lock = threading.Lock()
+    done = []
 
     def work():
-        ready.set()
+        sb = StringBuilder()
         while not stop.is_set():
-            sleep(20000)
-            ticks.append(1)
+            time.sleep(0.0005)     # lets other threads run
+            sleep(300)
+            try:
+                sb.append("x")
+                n = 1
+                with lock:
+                    calls.append(n)
+            except BaseException as ex:
+                with lock:
+                    seen[type(ex).__name__] = seen.get(type(ex).__name__, 0) + 1
+        done.append(1)
 
-    thread = threading.Thread(target=work, daemon=True)
-    thread.start()
-    ready.wait(20)
+    threads = [threading.Thread(target=work, daemon=True) for _ in range(12)]
+    for t in threads:
+        t.start()
+    while len(calls) < 200:
+        time.sleep(0.01)
     jpype.shutdownJVM()
+    print("shutdown returned", flush=True)
+    time.sleep(0.2)
     stop.set()
-    print("shutdown returned", len(ticks) > 0, flush=True)
+    for _ in range(300):
+        if len(done) == len(threads):
+            break
+        time.sleep(0.1)
+    print("workers done", len(done) == len(threads), flush=True)
+    print("errors", sorted(seen), flush=True)
 """)
 
 # What a thread sees when it uses Java after shutdownJVM().
@@ -264,9 +349,18 @@ def run_script(script, timeout=45):
                              % (timeout, out, err[-500:]))
 
 
+linux_only = unittest.skipUnless(sys.platform.startswith("linux"),
+                                 "reads /proc/self/task")
+
+
 class ShutdownWithThreadsInJavaCallsTest(unittest.TestCase):
 
     def testConversionResumedAfterShutdown(self):
+        """A thread that resumes in a conversion callback after shutdown.
+
+        Without the fix the thread calls into the dead JVM while holding the
+        GIL, and the process hangs.  This is the detection test for that hang.
+        """
         result = run_script(CONVERSION_SCRIPT)
         self.assertEqual(result.returncode, 0, result.stderr[-500:])
         self.assertIn("shutdown returned", result.stdout)
@@ -275,18 +369,63 @@ class ShutdownWithThreadsInJavaCallsTest(unittest.TestCase):
         # after it must not call into the JVM.  The worker gets an exception.
         self.assertRegex(result.stdout, r"main alive True (JVMNotRunning|TypeError)")
 
+    @linux_only
+    def testErrorConversionAfterShutdownParksThread(self):
+        """A class customizer that raises after the JVM was shut down.
+
+        The error has to be turned into a Java exception, which is a call
+        into the dead JVM from a thread holding the GIL.  The thread must be
+        stopped without that call and without keeping the GIL.
+        """
+        result = run_script(GATE_SCRIPT)
+        self.assertEqual(result.returncode, 0, result.stderr[-500:])
+        self.assertIn("shutdown returned", result.stdout)
+        self.assertIn("parked True", result.stdout)
+        self.assertIn("main alive", result.stdout)
+        self.assertNotIn("unexpected error occurred", result.stderr)
+
+    @linux_only
     def testProxyResumedAfterShutdown(self):
+        """Regression test: a proxy call resumed after shutdown ends its thread.
+
+        The thread is stopped by the proxy code that predates the JNI guards,
+        and this test passes without them.  It does not show the guards in
+        hostInvoke; it only checks that a proxy thread resumed after shutdown
+        is gone and that the interpreter exits normally.
+        """
         result = run_script(PROXY_SCRIPT)
         self.assertEqual(result.returncode, 0, result.stderr[-500:])
         self.assertIn("main alive", result.stdout)
+        self.assertIn("thread gone True", result.stdout)
         self.assertIn("blocked python proxy", result.stderr)
 
-    def testShutdownWaitsForThreadHoldingGil(self):
+    def testShutdownWithThreadsHoldingGil(self):
+        """Regression test: threads that hold the GIL and call Java during shutdown.
+
+        Twelve threads alternate between a C call that keeps the GIL and a
+        Java call, and the JVM is shut down under them.  Each call either
+        completes or raises JVMNotRunning, and shutdown returns.
+
+        This does not detect the hang: it passes on the code without the JNI
+        guards, because the window in which a GIL holder can reach a dying
+        JVM is a few milliseconds and cannot be forced from Python.  It
+        checks that the guards do not break the threads that merely race
+        with shutdown.
+        """
         result = run_script(GIL_HOLDER_SCRIPT)
         self.assertEqual(result.returncode, 0, result.stderr[-500:])
-        self.assertIn("shutdown returned True", result.stdout)
+        self.assertIn("shutdown returned", result.stdout)
+        self.assertIn("workers done True", result.stdout)
+        self.assertIn("errors ['JVMNotRunning']", result.stdout)
 
     def testJavaUseAfterShutdown(self):
+        """Regression test: every kind of Java use after shutdown raises.
+
+        The entry points already check that the JVM is running, so this
+        passes without the JNI guards.  It does not detect the hang.  It
+        pins the exception a caller sees, and that dropping the last
+        reference to a Java object afterwards is silent.
+        """
         result = run_script(AFTER_SCRIPT)
         self.assertEqual(result.returncode, 0, result.stderr[-500:])
         for name in ("method", "field", "array", "string", "new", "synchronized"):
@@ -296,7 +435,12 @@ class ShutdownWithThreadsInJavaCallsTest(unittest.TestCase):
     @unittest.skipUnless(hasattr(__import__("_jpype"), "_closeJNIForTest"),
                          "needs the instrumented build")
     def testErrorConversionAfterBarrierParksThread(self):
-        result = run_script(GATE_SCRIPT)
+        """The same as the real-shutdown test, closing the interface by hand.
+
+        Runs only on a build with the test hooks.  The JVM stays alive, so
+        the parked thread can be counted.
+        """
+        result = run_script(FORCED_GATE_SCRIPT)
         self.assertEqual(result.returncode, 0, result.stderr[-500:])
         self.assertIn("parked 1", result.stdout)
         self.assertIn("main alive", result.stdout)
