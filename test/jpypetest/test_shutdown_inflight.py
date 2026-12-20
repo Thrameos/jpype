@@ -211,7 +211,9 @@ class ShutdownWithThreadsInJavaCallsTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr[-500:])
         self.assertIn("shutdown returned", result.stdout)
         self.assertNotIn("worker never finished", result.stdout)
-        self.assertIn("main alive True JVMNotRunning", result.stdout, result.stderr[-500:])
+        # The conversion fails (a str is not a Java object) and cleaning up
+        # after it must not call into the JVM.  The worker gets an exception.
+        self.assertRegex(result.stdout, r"main alive True (JVMNotRunning|TypeError)")
 
     def testProxyResumedAfterShutdown(self):
         result = run_script(PROXY_SCRIPT)

@@ -174,6 +174,21 @@ public class JPypeContext
   {
     try
     {
+      shutdownBody();
+    } finally
+    {
+      // The last step, whatever happened above: from here on a Python thread
+      // that is about to call into the JVM is stopped instead.  This
+      // takes the GIL, so every Python thread that is inside a JNI call has
+      // finished it, and it makes no call into the JVM.
+      closeJNI(this.context);
+    }
+  }
+
+  private void shutdownBody()
+  {
+    try
+    {
       // Try to yield in case there is a race condition.  The user
       // may have installed a shutdown hook, but we cannot verify
       // the order that shutdown hook threads are executed.  Thus we will
@@ -256,7 +271,13 @@ public class JPypeContext
     // Execute post hooks
     for (Runnable run : this.postHooks)
     {
-      run.run();
+      try
+      {
+        run.run();
+      } catch (Throwable th)
+      {
+        // One failing hook must not skip the others or the class loader.
+      }
     }
     try
     {
@@ -269,6 +290,8 @@ public class JPypeContext
   }
 
   private static native void onShutdown(long ctxt);
+
+  private static native void closeJNI(long ctxt);
 
   public void addShutdownHook(Thread th)
   {

@@ -143,7 +143,7 @@ extern "C" JNIEXPORT jobject JNICALL Java_org_jpype_proxy_JPypeProxy_hostInvoke(
 		jobjectArray args,
 		jobject missing)
 {
-	JPJavaFrame frame = JPJavaFrame::external(env);
+	JPJavaFrame frame = JPJavaFrame::entry(env);
 
 	// We need the resources to be held for the full duration of the proxy.
 	JPPyCallAcquire callback;
@@ -164,6 +164,7 @@ extern "C" JNIEXPORT jobject JNICALL Java_org_jpype_proxy_JPypeProxy_hostInvoke(
 			// Sanity check, should never be hit
 			if (hostObj == 0)
 			{
+				JP_JNI_PARK();
 				env->functions->ThrowNew(env, JPContext_global->m_RuntimeException.get(),
 						"host reference is null");
 				return nullptr;
@@ -258,6 +259,7 @@ extern "C" JNIEXPORT jobject JNICALL Java_org_jpype_proxy_JPypeProxy_hostInvoke(
 		} catch (...)  // GCOVR_EXCL_LINE
 		{
 			JP_TRACE("Other Exception raised");
+			JP_JNI_PARK();
 			env->functions->ThrowNew(env, JPContext_global->m_RuntimeException.get(),
 					"unknown error occurred");
 		}
