@@ -19,11 +19,10 @@
 #include <structmember.h>
 #include "jp_boxedtype.h"
 
-#ifdef __cplusplus
-extern "C"
-{
-#endif
-
+// No extern "C" block here: MSVC (/EHsc) assumes a function with C linkage
+// never throws, so a throwing helper inside one (charClass raises
+// JVMNotRunning) escaped the slot's catch and terminated the process.  The
+// exported names keep C linkage from their declarations in pyjp.h.
 PyTypeObject *PyJPChar_Type = nullptr;
 
 // m_Data is a fixed 4 bytes regardless of the boxed value (enough for one
@@ -49,22 +48,33 @@ struct PyJPChar
 #define _PyUnicode_WSTR(op) (((PyASCIIObject*)(op))->wstr)
 #define _PyUnicode_WSTR_LENGTH(op)  (((PyCompactUnicodeObject*)(op))->wstr_length)
 
+// The character JChar() is given, or (Py_UCS4) -1 if it is not one.
 static Py_UCS4 ord(PyObject *c)
 {
-	if (PyUnicode_Check(c))
-	{
-		if (PyUnicode_READY(c) == -1)
-			return -1;
-		if (PyUnicode_GET_LENGTH(c) == 1)
-			return PyUnicode_READ_CHAR(c, 0);
-	} else if (PyBytes_Check(c) && PyBytes_GET_SIZE(c) == 1)
-		return (Py_UCS4) ((unsigned char) *PyBytes_AS_STRING(c));
-	else if (PyByteArray_Check(c) &&  PyByteArray_GET_SIZE(c))
+	// str and bytes go through the same conversion as assignment into a
+	// char, so the rules (Latin-1 bytes, nothing outside the BMP) live in
+	// one place.
+	if ((PyUnicode_Check(c) || PyBytes_Check(c)) && JPPyString::checkCharUTF16(c))
+		return JPPyString::asCharUTF16(c);
+	// bytearray is accepted only here: checkCharUTF16 leaves it out so that
+	// it does not match char[] (#598).
+	if (PyByteArray_Check(c) && PyByteArray_GET_SIZE(c) == 1)
 		return (Py_UCS4) ((unsigned char) *PyByteArray_AS_STRING(c));
 	return (Py_UCS4) - 1;
 }
 
-// cls overload lets callers that already looked up PyJPValue_getJPClass(self)
+// The class of a Java char value, or nullptr for any other object.
+// shutdownJVM() frees the JPClass, so every slot reaches it through here
+// and raises JVMNotRunning after shutdown instead of using it.
+static JPClass *charClass(PyObject *obj)
+{
+	JPClass *cls = PyJPValue_getJPClass(obj);
+	if (cls != nullptr)
+		_ASSERT_JVM_RUNNING(JPContext_global);
+	return cls;
+}
+
+// cls overload lets callers that already looked up charClass(self)
 // (has0/has1 checks, str/repr's own required-slot check, ...) skip repeating
 // that lookup.
 static int isNullClass(PyObject *self, JPClass *cls)
@@ -83,7 +93,7 @@ static int isNullClass(PyObject *self, JPClass *cls)
 
 static int isNull(PyObject *self)
 {
-	return isNullClass(self, PyJPValue_getJPClass(self));
+	return isNullClass(self, charClass(self));
 }
 
 static PyObject* notSupported()
@@ -102,7 +112,7 @@ static int assertNotNullClass(PyObject *self, JPClass *cls)
 
 static int assertNotNull(PyObject *self)
 {
-	return assertNotNullClass(self, PyJPValue_getJPClass(self));
+	return assertNotNullClass(self, charClass(self));
 }
 
 PyObject *PyJPChar_Create(PyTypeObject *type, Py_UCS2 p)
@@ -248,6 +258,8 @@ static jvalue charJValue(JPJavaFrame& frame, PyObject* self)
 static PyObject * PyJPChar_new(PyTypeObject *type, PyObject *pyargs, PyObject * kwargs)
 {
 	JP_PY_TRY("PyJPChar_new");
+	// shutdownJVM() frees the class; check before anything reads it.
+	_ASSERT_JVM_RUNNING(JPContext_global);
 	// Get the Java class from the type.
 	JPClass *cls = PyJPClass_getJPClass((PyObject*) type);
 	if (cls == nullptr)
@@ -265,7 +277,21 @@ static PyObject * PyJPChar_new(PyTypeObject *type, PyObject *pyargs, PyObject * 
 
 	JPValue jv;
 	PyObject *in = PyTuple_GetItem(pyargs, 0);
+	// A Java null Character is stored as U+0000; it has no value to copy.
+	if (PyObject_TypeCheck(in, PyJPChar_Type) && assertNotNull(in))
+		return nullptr;
+	// A boxed Character of a str outside the BMP has always raised
+	// OverflowError, where JChar and assignment into a char raise
+	// ValueError; keep the type for callers that catch it.
+	if (!cls->isPrimitive() && PyUnicode_Check(in) && PyUnicode_GetLength(in) == 1
+			&& PyUnicode_ReadChar(in, 0) > 0xffff)
+	{
+		PyErr_SetString(PyExc_OverflowError, "Unable to convert int into char range");
+		return nullptr;
+	}
 	Py_UCS4 cv = ord(in);
+	if (cv == (Py_UCS4) - 1 && PyErr_Occurred())
+		return nullptr;
 
 	JPJavaFrame frame = JPJavaFrame::outer();
 	if (cv != (Py_UCS4) - 1)
@@ -301,7 +327,7 @@ static PyObject * PyJPChar_new(PyTypeObject *type, PyObject *pyargs, PyObject * 
 static PyObject *PyJPChar_str(PyJPChar *self)
 {
 	JP_PY_TRY("PyJPChar_str");
-	JPClass *cls = PyJPValue_getJPClass((PyObject*) self);
+	JPClass *cls = charClass((PyObject*) self);
 	if (cls == nullptr)
 	{  // GCOVR_EXCL_START
 		// A slot is required
@@ -317,7 +343,7 @@ static PyObject *PyJPChar_str(PyJPChar *self)
 static PyObject *PyJPChar_repr(PyJPChar *self)
 {
 	JP_PY_TRY("PyJPChar_repr");
-	JPClass *cls = PyJPValue_getJPClass((PyObject*) self);
+	JPClass *cls = charClass((PyObject*) self);
 	if (cls == nullptr)
 	{  // GCOVR_EXCL_START
 		// A slot is required
@@ -377,7 +403,7 @@ static JPClass *charOperandClass(PyObject *obj)
 {
 	if (!PyObject_TypeCheck(obj, PyJPChar_Type))
 		return nullptr;
-	return PyJPValue_getJPClass(obj);
+	return charClass(obj);
 }
 
 // A non-char operand that is a Java null (for example JObject(None, JInt))
@@ -385,7 +411,7 @@ static JPClass *charOperandClass(PyObject *obj)
 // singleton as 0.  Plain Python operands have no Java class and pass.
 static int assertOperandNotNull(PyObject *obj)
 {
-	JPClass *cls = PyJPValue_getJPClass(obj);
+	JPClass *cls = charClass(obj);
 	if (cls == nullptr)
 		return 0;
 	return assertNotNullClass(obj, cls);
@@ -566,7 +592,7 @@ static PyObject *PyJPChar_inv(PyJPChar *self)
 static PyObject *PyJPJChar_compare(PyObject *self, PyObject *other, int op)
 {
 	JP_PY_TRY("PyJPJChar_compare");
-	bool has1 = PyJPValue_getJPClass(other) != nullptr;
+	bool has1 = charClass(other) != nullptr;
 	if (isNull(self))
 	{
 		if (has1 && isNull(other))
@@ -632,7 +658,7 @@ static Py_hash_t PyJPChar_hash(PyObject *self)
 	if (isNull(self))
 		return Py_TYPE(Py_None)->tp_hash(Py_None);
 	return PyUnicode_Type.tp_hash((PyObject*) self);
-	JP_PY_CATCH(0);  // GCOVR_EXCL_LINE
+	JP_PY_CATCH(-1);  // GCOVR_EXCL_LINE
 }
 
 static int PyJPChar_bool(PyJPChar *self)
@@ -641,7 +667,7 @@ static int PyJPChar_bool(PyJPChar *self)
 	if (isNull((PyObject*) self))
 		return 0;
 	return fromJPChar(self) != 0;
-	JP_PY_CATCH(0);  // GCOVR_EXCL_LINE
+	JP_PY_CATCH(-1);  // GCOVR_EXCL_LINE
 }
 
 
@@ -707,10 +733,6 @@ static PyType_Slot charLeafSlots[] = {
 // instead of defaulting __module__). tp_name is fixed back up to the plain
 // name after creation, below.
 static PyType_Spec charLeafSpec = {"_jpype.JChar", 0, 0, Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE, charLeafSlots};
-
-#ifdef __cplusplus
-}
-#endif
 
 void PyJPChar_initType(PyObject* module)
 {
