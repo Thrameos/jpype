@@ -5593,6 +5593,16 @@ no automatic right answer, so pick one of the two explicitly:
    terminates or parks the thread rather than letting it touch freed JVM
    state.
 
+What a daemon thread sees when it resumes depends on where it was.  A thread
+that was waiting inside Python (for example in a conversion function or a
+Python proxy) and then goes on to use Java gets ``JVMNotRunning``, as any
+thread does that uses Java after ``shutdownJVM()``.  A thread that Java called
+into JPype from (a proxy call, or a callback that JPype made into Java) cannot
+be given an error, because its Java caller is gone; it releases the GIL and is
+stopped for good, so it never blocks the interpreter.  Objects that such a
+thread still holds are not released.  Dropping the last reference to a Java
+object after shutdown does nothing and does not raise.
+
 If you are unsure which applies, prefer daemon: it is the safer default, and
 getting it wrong now fails safe instead of crashing.
 

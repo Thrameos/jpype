@@ -1,0 +1,8 @@
+Fixed a hang in ``shutdownJVM()`` when a daemon thread was inside a Java call
+or a Python callback while the JVM shut down.  Once the JVM has exited every
+JNI call blocks forever, and a thread that resumed and made one held the GIL
+while it waited, so the interpreter could not continue.  Threads that hold
+the GIL now get ``JVMNotRunning`` when they use Java after the JVM has shut
+down, and natives that Java called release the GIL and stop the thread.
+A post-shutdown hook that throws no
+longer skips the remaining hooks.
