@@ -78,5 +78,156 @@ class ShutdownWithCallbacksInFlightTest(unittest.TestCase):
                              "attempt %d: %s" % (attempt, result.stderr[-500:]))
 
 
+# A daemon thread that is converting an argument for a Java call, with a
+# Java frame beneath it, when the JVM is shut down.  When the conversion
+# returns the thread must not call into the dead JVM: that call never
+# returns, and the thread holds the GIL while it waits.
+CONVERSION_SCRIPT = textwrap.dedent("""
+    import threading, jpype
+    from jpype import JConversion
+    jpype.startJVM()
+    JS = jpype.JClass("java.lang.String")
+    entered = threading.Event()
+    release = threading.Event()
+    finished = threading.Event()
+    result = {}
+
+    class Foo:
+        pass
+
+    @JConversion("java.lang.CharSequence", instanceof=Foo)
+    def conv(jcls, obj):
+        entered.set()
+        release.wait()
+        return "abc"
+
+    def work():
+        try:
+            # Attaches this thread to the JVM as a daemon.
+            result["daemon"] = jpype.JClass("java.lang.Thread").currentThread().isDaemon()
+            JS("abcd").contains(Foo())
+            result["exc"] = "none"
+        except BaseException as ex:
+            result["exc"] = type(ex).__name__
+        finally:
+            finished.set()
+
+    thread = threading.Thread(target=work, daemon=True)
+    thread.start()
+    assert entered.wait(20), "conversion never started"
+    jpype.shutdownJVM()
+    print("shutdown returned", flush=True)
+    release.set()
+    if not finished.wait(20):
+        print("worker never finished", flush=True)
+    print("main alive", result.get("daemon"), result.get("exc"), flush=True)
+""")
+
+# A Java daemon thread that is inside a Python proxy when the JVM is shut down.
+PROXY_SCRIPT = textwrap.dedent("""
+    import threading, time, jpype
+    from jpype import JImplements, JOverride
+    jpype.startJVM()
+    Thread = jpype.JClass("java.lang.Thread")
+    started = threading.Event()
+    release = threading.Event()
+    resumed = threading.Event()
+
+    @JImplements("java.lang.Runnable")
+    class Slow:
+        @JOverride
+        def run(self):
+            started.set()
+            release.wait()
+            resumed.set()
+
+    thread = Thread(Slow())
+    thread.setDaemon(True)
+    thread.start()
+    assert started.wait(20), "proxy never started"
+    jpype.shutdownJVM()
+    print("shutdown returned", flush=True)
+    release.set()
+    assert resumed.wait(20), "proxy never resumed"
+    # Grace period for the abandoned thread to report; not used for ordering.
+    time.sleep(0.5)
+    print("main alive", flush=True)
+""")
+
+# The Python class customizer runs inside a Java call into JPype (newWrapper).
+# The JNI barrier is closed while it waits, and then it raises.
+GATE_SCRIPT = textwrap.dedent("""
+    import os, sys, threading, time, jpype
+    import _jpype
+    from jpype import JImplementationFor
+    jpype.startJVM()
+    entered = threading.Event()
+    release = threading.Event()
+
+    @JImplementationFor("java.util.zip.Adler32")
+    class _Custom:
+        def __jclass_init__(cls):
+            entered.set()
+            release.wait()
+            raise RuntimeError("customizer failed")
+
+    def work():
+        try:
+            jpype.JClass("java.util.zip.Adler32")
+        except BaseException:
+            pass
+
+    thread = threading.Thread(target=work, daemon=True)
+    thread.start()
+    assert entered.wait(20), "customizer never started"
+    _jpype._closeJNIForTest()
+    release.set()
+    for _ in range(200):
+        if _jpype._parkedCountForTest() == 1:
+            break
+        time.sleep(0.05)
+    print("parked", _jpype._parkedCountForTest(), flush=True)
+    print("main alive", flush=True)
+    # The parked thread holds a monitor that the real shutdown needs.
+    os._exit(0)
+""")
+
+
+def run_script(script, timeout=45):
+    try:
+        return subprocess.run([sys.executable, "-c", script], capture_output=True,
+                              text=True, timeout=timeout)
+    except subprocess.TimeoutExpired as ex:
+        out = ex.stdout.decode() if isinstance(ex.stdout, bytes) else (ex.stdout or "")
+        err = ex.stderr.decode() if isinstance(ex.stderr, bytes) else (ex.stderr or "")
+        raise AssertionError("script hung after %ds\nstdout: %s\nstderr: %s"
+                             % (timeout, out, err[-500:]))
+
+
+class ShutdownWithThreadsInJavaCallsTest(unittest.TestCase):
+
+    def testConversionResumedAfterShutdown(self):
+        result = run_script(CONVERSION_SCRIPT)
+        self.assertEqual(result.returncode, 0, result.stderr[-500:])
+        self.assertIn("shutdown returned", result.stdout)
+        self.assertNotIn("worker never finished", result.stdout)
+        self.assertIn("main alive True JVMNotRunning", result.stdout, result.stderr[-500:])
+
+    def testProxyResumedAfterShutdown(self):
+        result = run_script(PROXY_SCRIPT)
+        self.assertEqual(result.returncode, 0, result.stderr[-500:])
+        self.assertIn("main alive", result.stdout)
+        self.assertIn("blocked python proxy", result.stderr)
+
+    @unittest.skipUnless(hasattr(__import__("_jpype"), "_closeJNIForTest"),
+                         "needs the instrumented build")
+    def testErrorConversionAfterBarrierParksThread(self):
+        result = run_script(GATE_SCRIPT)
+        self.assertEqual(result.returncode, 0, result.stderr[-500:])
+        self.assertIn("parked 1", result.stdout)
+        self.assertIn("main alive", result.stdout)
+        self.assertNotIn("unexpected error occurred", result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
