@@ -193,6 +193,66 @@ GATE_SCRIPT = textwrap.dedent("""
 """)
 
 
+# A thread that keeps the GIL inside C code while the JVM shuts down.
+GIL_HOLDER_SCRIPT = textwrap.dedent("""
+    import ctypes, threading, jpype
+    jpype.startJVM()
+    sleep = ctypes.PyDLL(None).usleep      # a PyDLL call keeps the GIL
+    ready = threading.Event()
+    stop = threading.Event()
+    ticks = []
+
+    def work():
+        ready.set()
+        while not stop.is_set():
+            sleep(20000)
+            ticks.append(1)
+
+    thread = threading.Thread(target=work, daemon=True)
+    thread.start()
+    ready.wait(20)
+    jpype.shutdownJVM()
+    stop.set()
+    print("shutdown returned", len(ticks) > 0, flush=True)
+""")
+
+# What a thread sees when it uses Java after shutdownJVM().
+AFTER_SCRIPT = textwrap.dedent("""
+    import jpype
+    from jpype import JClass, JArray, JInt
+    jpype.startJVM()
+    sb = JClass("java.lang.StringBuilder")("x")
+    text = JClass("java.lang.String")("hello")
+    numbers = JArray(JInt)(3)
+    point = JClass("java.awt.Point")(1, 2)
+    jpype.shutdownJVM()
+
+    def expect(name, call):
+        try:
+            call()
+        except jpype.JVMNotRunning:
+            print(name, "JVMNotRunning")
+        except BaseException as ex:
+            print(name, "WRONG", type(ex).__name__)
+        else:
+            print(name, "NO ERROR")
+
+    def sync():
+        with jpype.synchronized(sb):
+            pass
+
+    expect("method", lambda: sb.append("y"))
+    expect("field", lambda: point.x)
+    expect("array", lambda: numbers[0])
+    expect("string", lambda: str(text))
+    expect("new", lambda: JClass("java.lang.StringBuilder")())
+    expect("synchronized", sync)
+    # Dropping the last reference to a Java object is silent.
+    del sb, text, numbers, point
+    print("dropped")
+""")
+
+
 def run_script(script, timeout=45):
     try:
         return subprocess.run([sys.executable, "-c", script], capture_output=True,
@@ -220,6 +280,18 @@ class ShutdownWithThreadsInJavaCallsTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr[-500:])
         self.assertIn("main alive", result.stdout)
         self.assertIn("blocked python proxy", result.stderr)
+
+    def testShutdownWaitsForThreadHoldingGil(self):
+        result = run_script(GIL_HOLDER_SCRIPT)
+        self.assertEqual(result.returncode, 0, result.stderr[-500:])
+        self.assertIn("shutdown returned True", result.stdout)
+
+    def testJavaUseAfterShutdown(self):
+        result = run_script(AFTER_SCRIPT)
+        self.assertEqual(result.returncode, 0, result.stderr[-500:])
+        for name in ("method", "field", "array", "string", "new", "synchronized"):
+            self.assertIn("%s JVMNotRunning" % name, result.stdout, result.stderr[-500:])
+        self.assertIn("dropped", result.stdout)
 
     @unittest.skipUnless(hasattr(__import__("_jpype"), "_closeJNIForTest"),
                          "needs the instrumented build")
