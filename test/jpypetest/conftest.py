@@ -154,6 +154,20 @@ def _start_jvm(config):
     _jvm_started_by_conftest = True
 
 
+def _collectsForParallelRun(config):
+    """Whether pytest-run-parallel will inspect the collected tests.
+
+    With ``--parallel-threads`` above one the plugin reads every test body
+    during collection and resolves names such as ``java.lang.Runnable`` in the
+    test module's globals, which raises "Unable to import 'java.lang' without
+    JVM" for each such test (the plugin warns and then treats the test as
+    thread-safe).  So ``--collect-only`` needs the JVM in that case, to report
+    the tests that really run in parallel.
+    """
+    threads = getattr(config.option, "parallel_threads", 1)
+    return threads == "auto" or str(threads).strip() not in ("", "0", "1")
+
+
 def pytest_sessionstart(session):
     """Start the JVM before any test module is collected.
 
@@ -170,7 +184,8 @@ def pytest_sessionstart(session):
     """
     if getattr(session.config.option, "help", False):
         return
-    if getattr(session.config.option, "collectonly", False):
+    if (getattr(session.config.option, "collectonly", False)
+            and not _collectsForParallelRun(session.config)):
         return
     is_worker = hasattr(session.config, "workerinput")
     if not is_worker and getattr(session.config.option, "dist", "no") != "no":
