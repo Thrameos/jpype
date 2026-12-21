@@ -5,5 +5,6 @@ The JVM of a ``subrun`` class starts with the options of the pytest process
 for it with ``subrun.startJVM``, and a mark on a test function of such a class
 is now seen by pytest.  With ``--jacoco`` the child writes its Java coverage to
 ``build/coverage/jacoco-<module>.<class>.exec`` and the report step merges the
-``build/coverage/jacoco*.exec`` files.  ``--fast`` skips the fault-injection
-tests, which are in many test files.
+``build/coverage/jacoco*.exec`` files.  ``--fast`` skips the subrun
+tests, which include most of the fault-injection tests; the few that need the
+fixtures of their class run in the shared JVM.

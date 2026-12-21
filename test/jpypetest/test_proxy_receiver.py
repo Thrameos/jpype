@@ -228,8 +228,9 @@ class ProxyCallsTestCase(common.JPypeTestCase):
                     call("callThrows", "boom")
 
     # Thread-unsafe: _jpype.fault arms one trigger for the whole process, which
-    # any thread can consume, and the fixtures built by setUp stay with this class,
-    # so the test cannot move to a subrun class.
+    # any thread can consume. The fixtures built by setUp are shared with the
+    # other tests of this class, so the test stays here and is marked
+    # thread-unsafe instead.
     @common.threadUnsafe
     @common.requireInstrumentation
     def testDirectCall(self):
