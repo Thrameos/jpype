@@ -990,7 +990,9 @@ neighbours: the fault is one trigger for the whole process, which any thread
 can consume, and a fault during the first use of a class leaves that class
 failed for the rest of the process.  Put such tests in a ``@subrun.TestCase``
 class whose ``setUpClass`` calls ``subrun.startJVM(cls)``; it runs in its own
-interpreter and JVM, started with the options of the pytest process.
+interpreter and JVM, started with the options of the pytest process.  A test
+that needs the fixtures of its test case may instead be marked
+``common.threadUnsafe``, so that it does not run in parallel.
 
 
 Debugging issues
