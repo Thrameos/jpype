@@ -19,6 +19,7 @@ import _jpype
 import jpype
 from jpype.types import *
 import common
+import subrun
 
 
 class JClassTestCase(common.JPypeTestCase):
@@ -180,12 +181,6 @@ class JClassTestCase(common.JPypeTestCase):
         cl = JClass('java.lang.Class').class_.getClassLoader()
         self.assertIsInstance(
             JClass('java.lang.StringBuilder', loader=cl), JClass)
-
-    @common.requireInstrumentation
-    def testJavaConversionFault(self):
-        _jpype.fault("JPClass::findJavaConversion")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            print(jpype.java.lang.Class._canConvertToJava(None))
 
     def testJavaConversion(self):
         a = JString("a")
@@ -397,3 +392,24 @@ class JClassGenericWrapperTestCase(common.JPypeTestCase):
                 except (AttributeError, TypeError):
                     pass
         self.assertEqual(sys.getrefcount(item), before)
+
+
+@subrun.TestCase
+class JClassFaultTestCase(common.JPypeTestCase):
+    """Fault-injection tests of JClassTestCase.
+
+    ``_jpype.fault`` arms one trigger for the whole process, which any thread
+    can consume, so these tests cannot share an interpreter with tests that
+    run in parallel.  They run in their own, as ``test_fault.py`` does.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        # Runs in the subrun child, which has no conftest and thus no JVM.
+        subrun.startJVM(cls)
+
+    @common.requireInstrumentation
+    def testJavaConversionFault(self):
+        _jpype.fault("JPClass::findJavaConversion")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            print(jpype.java.lang.Class._canConvertToJava(None))

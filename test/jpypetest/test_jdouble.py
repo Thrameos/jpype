@@ -19,6 +19,7 @@ from unittest.util import safe_repr
 
 import jpype
 import common
+import subrun
 import random
 import _jpype
 from jpype import java
@@ -53,116 +54,6 @@ class JDoubleTestCase(common.JPypeTestCase):
         msg = self._formatMessage(msg, '%s == %s' % (safe_repr(x),
                                                      safe_repr(y)))
         raise self.failureException(msg)
-
-    @common.requireInstrumentation
-    def testJPNumberFloat_int(self):
-        jd = JDouble(1)
-        _jpype.fault("PyJPNumberFloat_int")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            int(jd)
-        _jpype.fault("PyJPModule_getContext")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            int(jd)
-        int(jd)
-
-    @common.requireInstrumentation
-    def testJPNumberFloat_float(self):
-        jd = JDouble(1)
-        _jpype.fault("PyJPNumberFloat_float")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            float(jd)
-        _jpype.fault("PyJPModule_getContext")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            float(jd)
-        float(jd)
-
-    @common.requireInstrumentation
-    def testJPNumberFloat_str(self):
-        jd = JDouble(1)
-        _jpype.fault("PyJPNumberFloat_str")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            str(jd)
-        _jpype.fault("PyJPModule_getContext")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            str(jd)
-        str(jd)
-
-    @common.requireInstrumentation
-    def testJPNumberFloat_repr(self):
-        jd = JDouble(1)
-        _jpype.fault("PyJPNumberFloat_repr")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            repr(jd)
-        _jpype.fault("PyJPModule_getContext")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            repr(jd)
-        repr(jd)
-
-    @common.requireInstrumentation
-    def testJPNumberFloat_compare(self):
-        jd = JDouble(1)
-        _jpype.fault("PyJPNumberFloat_compare")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            jd == 1
-        _jpype.fault("PyJPModule_getContext")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            jd == 1
-        jd == 1
-
-    @common.requireInstrumentation
-    def testJPNumberFloat_hash(self):
-        jd = JDouble(1)
-        _jpype.fault("PyJPNumberFloat_hash")
-        with self.assertRaises(SystemError):
-            hash(jd)
-        _jpype.fault("PyJPModule_getContext")
-        with self.assertRaises(SystemError):
-            hash(jd)
-        hash(jd)
-
-    @common.requireInstrumentation
-    def testFault(self):
-        _jpype.fault("JPDoubleType::findJavaConversion")
-        with self.assertRaises(SystemError):
-            JDouble(1.0)
-
-    @common.requireInstrumentation
-    def testConversionFault(self):
-        _jpype.fault("JPDoubleType::findJavaConversion")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            JDouble._canConvertToJava(object())
-
-    @common.requireInstrumentation
-    def testArrayFault(self):
-        ja = JArray(JDouble)(5)
-        _jpype.fault("JPJavaFrame::NewDoubleArray")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            JArray(JDouble)(1)
-        _jpype.fault("JPJavaFrame::SetDoubleArrayRegion")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            ja[0] = 0
-        _jpype.fault("JPJavaFrame::GetDoubleArrayRegion")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            print(ja[0])
-        _jpype.fault("JPJavaFrame::GetDoubleArrayElements")
-        # Special case, only BufferError is allowed from getBuffer
-        with self.assertRaises(BufferError):
-            memoryview(ja[0:3])
-        _jpype.fault("JPJavaFrame::ReleaseDoubleArrayElements")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            ja[0:3] = bytes([1, 2, 3])
-        _jpype.fault("JPJavaFrame::ReleaseDoubleArrayElements")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            jpype.JObject(ja[::2], jpype.JObject)
-        _jpype.fault("JPJavaFrame::ReleaseDoubleArrayElements")
-
-        def f():
-            # Special case no fault is allowed
-            memoryview(ja[0:3])
-        f()
-        _jpype.fault("JPDoubleType::setArrayRange")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            ja[1:3] = [0, 0]
 
     def testFromJIntWiden(self):
         self.assertEqual(JDouble(JByte(123)), 123)
@@ -452,3 +343,127 @@ class JDoubleTestCase(common.JPypeTestCase):
         jarr = JArray(JDouble)(a)
         self.assertTrue(np.isnan(jarr[0]))
 
+
+@subrun.TestCase
+class JDoubleFaultTestCase(common.JPypeTestCase):
+    """Fault-injection tests of JDoubleTestCase.
+
+    ``_jpype.fault`` arms one trigger for the whole process, which any thread
+    can consume, so these tests cannot share an interpreter with tests that
+    run in parallel.  They run in their own, as ``test_fault.py`` does.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        # Runs in the subrun child, which has no conftest and thus no JVM.
+        subrun.startJVM(cls)
+
+    @common.requireInstrumentation
+    def testJPNumberFloat_int(self):
+        jd = JDouble(1)
+        _jpype.fault("PyJPNumberFloat_int")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            int(jd)
+        _jpype.fault("PyJPModule_getContext")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            int(jd)
+        int(jd)
+
+    @common.requireInstrumentation
+    def testJPNumberFloat_float(self):
+        jd = JDouble(1)
+        _jpype.fault("PyJPNumberFloat_float")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            float(jd)
+        _jpype.fault("PyJPModule_getContext")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            float(jd)
+        float(jd)
+
+    @common.requireInstrumentation
+    def testJPNumberFloat_str(self):
+        jd = JDouble(1)
+        _jpype.fault("PyJPNumberFloat_str")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            str(jd)
+        _jpype.fault("PyJPModule_getContext")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            str(jd)
+        str(jd)
+
+    @common.requireInstrumentation
+    def testJPNumberFloat_repr(self):
+        jd = JDouble(1)
+        _jpype.fault("PyJPNumberFloat_repr")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            repr(jd)
+        _jpype.fault("PyJPModule_getContext")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            repr(jd)
+        repr(jd)
+
+    @common.requireInstrumentation
+    def testJPNumberFloat_compare(self):
+        jd = JDouble(1)
+        _jpype.fault("PyJPNumberFloat_compare")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            jd == 1
+        _jpype.fault("PyJPModule_getContext")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            jd == 1
+        jd == 1
+
+    @common.requireInstrumentation
+    def testJPNumberFloat_hash(self):
+        jd = JDouble(1)
+        _jpype.fault("PyJPNumberFloat_hash")
+        with self.assertRaises(SystemError):
+            hash(jd)
+        _jpype.fault("PyJPModule_getContext")
+        with self.assertRaises(SystemError):
+            hash(jd)
+        hash(jd)
+
+    @common.requireInstrumentation
+    def testFault(self):
+        _jpype.fault("JPDoubleType::findJavaConversion")
+        with self.assertRaises(SystemError):
+            JDouble(1.0)
+
+    @common.requireInstrumentation
+    def testConversionFault(self):
+        _jpype.fault("JPDoubleType::findJavaConversion")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            JDouble._canConvertToJava(object())
+
+    @common.requireInstrumentation
+    def testArrayFault(self):
+        ja = JArray(JDouble)(5)
+        _jpype.fault("JPJavaFrame::NewDoubleArray")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            JArray(JDouble)(1)
+        _jpype.fault("JPJavaFrame::SetDoubleArrayRegion")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            ja[0] = 0
+        _jpype.fault("JPJavaFrame::GetDoubleArrayRegion")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            print(ja[0])
+        _jpype.fault("JPJavaFrame::GetDoubleArrayElements")
+        # Special case, only BufferError is allowed from getBuffer
+        with self.assertRaises(BufferError):
+            memoryview(ja[0:3])
+        _jpype.fault("JPJavaFrame::ReleaseDoubleArrayElements")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            ja[0:3] = bytes([1, 2, 3])
+        _jpype.fault("JPJavaFrame::ReleaseDoubleArrayElements")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            jpype.JObject(ja[::2], jpype.JObject)
+        _jpype.fault("JPJavaFrame::ReleaseDoubleArrayElements")
+
+        def f():
+            # Special case no fault is allowed
+            memoryview(ja[0:3])
+        f()
+        _jpype.fault("JPDoubleType::setArrayRange")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            ja[1:3] = [0, 0]

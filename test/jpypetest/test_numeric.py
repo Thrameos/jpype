@@ -20,6 +20,7 @@ import jpype
 from jpype import JPackage, java
 from jpype.types import *
 import common
+import subrun
 
 
 class NumericTestCase(common.JPypeTestCase):
@@ -67,6 +68,21 @@ class NumericTestCase(common.JPypeTestCase):
         self.assertEqual(hash(null), hash(None))
         null = JObject(None, java.lang.Float)
         self.assertEqual(hash(null), hash(None))
+
+
+@subrun.TestCase
+class NumericFaultTestCase(common.JPypeTestCase):
+    """Fault-injection tests of NumericTestCase.
+
+    ``_jpype.fault`` arms one trigger for the whole process, which any thread
+    can consume, so these tests cannot share an interpreter with tests that
+    run in parallel.  They run in their own, as ``test_fault.py`` does.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        # Runs in the subrun child, which has no conftest and thus no JVM.
+        subrun.startJVM(cls)
 
     @common.requireInstrumentation
     def testJPNumber_new(self):

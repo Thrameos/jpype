@@ -22,6 +22,7 @@ import types
 
 import _jpype
 import common
+import subrun
 
 import jpype
 from jpype.types import JArray, JBoolean, JChar, JClass, JDouble, JInt, JString
@@ -191,6 +192,106 @@ class JMethodTestCase(common.JPypeTestCase):
         self.assertTrue("substring(int)" in s)
         self.assertTrue("substring(int, int)" in s)
 
+    def testJMethod_self(self):
+        Fixture = JClass("jpype.common.Fixture")
+        fixture = JClass("jpype.common.Fixture")()
+        self.assertEqual(fixture.callInt.__self__, fixture)
+        self.assertEqual(Fixture.callStaticInt.__self__, None)
+
+    def testJMethod_name(self):
+        fixture = JClass("jpype.common.Fixture")()
+        self.assertIsInstance(fixture.callInt.__name__, str)
+        self.assertEqual(fixture.callInt.__name__, 'callInt')
+
+    def testJMethod_doc(self):
+        fixture = JClass("jpype.common.Fixture")()
+        self.assertIsInstance(fixture.callInt.__doc__, str)
+
+    def testJMethod_annotations(self):
+        fixture = JClass("jpype.common.Fixture")()
+        self.assertIsInstance(fixture.callInt.__annotations__, dict)
+        ann = fixture.callInt.__annotations__
+        expected = {'arg0': JInt, 'return': JInt}
+        self.assertEqual(ann, expected)
+
+    def testJMethod_closure(self):
+        fixture = JClass("jpype.common.Fixture")()
+        self.assertNotEqual(fixture.callInt.__closure__, None)
+
+    def testJMethod_code(self):
+        fixture = JClass("jpype.common.Fixture")()
+
+        def f():
+            pass
+        self.assertIsInstance(fixture.callInt.__code__, type(f.__code__))
+
+    def testJMethod_defaults(self):
+        fixture = JClass("jpype.common.Fixture")()
+        self.assertEqual(fixture.callInt.__defaults__, None)
+
+    def testJMethod_kwdefaults(self):
+        fixture = JClass("jpype.common.Fixture")()
+        self.assertEqual(fixture.callInt.__kwdefaults__, None)
+
+    def testJMethod_globals(self):
+        fixture = JClass("jpype.common.Fixture")()
+        self.assertIsInstance(fixture.callInt.__globals__, dict)
+
+    def testJMethod_qualname(self):
+        fixture = JClass("jpype.common.Fixture")()
+        self.assertIsInstance(fixture.callInt.__qualname__, str)
+        self.assertEqual(fixture.callInt.__qualname__,
+                         'jpype.common.Fixture.callInt')
+
+    def testMatches(self):
+        js = JClass("java.lang.String")()
+        self.assertFalse(js.substring._matches(object()))
+        self.assertTrue(js.substring._matches(1))
+        self.assertTrue(js.substring._matches(1, 2))
+        self.assertFalse(js.substring._matches(1, 2, 3))
+
+
+class JMethodCodeTestCase(common.JPypeTestCase):
+
+    # The recursion limit is process wide; threads restoring each other's
+    # 150 would leave it there for later tests.
+    @common.threadUnsafe
+    def testCodeAtRecursionLimit(self):
+        # Building the code object can fail at the recursion limit; that
+        # error is raised, and a later access works.
+        s = JString('x')
+
+        def probe(d):
+            if d:
+                return probe(d - 1)
+            return s.length.__code__
+        old = sys.getrecursionlimit()
+        sys.setrecursionlimit(150)
+        try:
+            for d in range(150):
+                try:
+                    probe(d)
+                except RecursionError:
+                    pass
+        finally:
+            sys.setrecursionlimit(old)
+        self.assertIsNotNone(s.length.__code__)
+
+
+@subrun.TestCase
+class JMethodFaultTestCase(common.JPypeTestCase):
+    """Fault-injection tests of JMethodTestCase.
+
+    ``_jpype.fault`` arms one trigger for the whole process, which any thread
+    can consume, so these tests cannot share an interpreter with tests that
+    run in parallel.  They run in their own, as ``test_fault.py`` does.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        # Runs in the subrun child, which has no conftest and thus no JVM.
+        subrun.startJVM(cls)
+
     @common.requireInstrumentation
     def testJMethod_get(self):
         fixture = JClass("jpype.common.Fixture")()
@@ -283,88 +384,3 @@ class JMethodTestCase(common.JPypeTestCase):
         _jpype.fault("PyJPMethod_call")
         with self.assertRaisesRegex(SystemError, "fault"):
             fixture.callInt(1)
-
-    def testJMethod_self(self):
-        Fixture = JClass("jpype.common.Fixture")
-        fixture = JClass("jpype.common.Fixture")()
-        self.assertEqual(fixture.callInt.__self__, fixture)
-        self.assertEqual(Fixture.callStaticInt.__self__, None)
-
-    def testJMethod_name(self):
-        fixture = JClass("jpype.common.Fixture")()
-        self.assertIsInstance(fixture.callInt.__name__, str)
-        self.assertEqual(fixture.callInt.__name__, 'callInt')
-
-    def testJMethod_doc(self):
-        fixture = JClass("jpype.common.Fixture")()
-        self.assertIsInstance(fixture.callInt.__doc__, str)
-
-    def testJMethod_annotations(self):
-        fixture = JClass("jpype.common.Fixture")()
-        self.assertIsInstance(fixture.callInt.__annotations__, dict)
-        ann = fixture.callInt.__annotations__
-        expected = {'arg0': JInt, 'return': JInt}
-        self.assertEqual(ann, expected)
-
-    def testJMethod_closure(self):
-        fixture = JClass("jpype.common.Fixture")()
-        self.assertNotEqual(fixture.callInt.__closure__, None)
-
-    def testJMethod_code(self):
-        fixture = JClass("jpype.common.Fixture")()
-
-        def f():
-            pass
-        self.assertIsInstance(fixture.callInt.__code__, type(f.__code__))
-
-    def testJMethod_defaults(self):
-        fixture = JClass("jpype.common.Fixture")()
-        self.assertEqual(fixture.callInt.__defaults__, None)
-
-    def testJMethod_kwdefaults(self):
-        fixture = JClass("jpype.common.Fixture")()
-        self.assertEqual(fixture.callInt.__kwdefaults__, None)
-
-    def testJMethod_globals(self):
-        fixture = JClass("jpype.common.Fixture")()
-        self.assertIsInstance(fixture.callInt.__globals__, dict)
-
-    def testJMethod_qualname(self):
-        fixture = JClass("jpype.common.Fixture")()
-        self.assertIsInstance(fixture.callInt.__qualname__, str)
-        self.assertEqual(fixture.callInt.__qualname__,
-                         'jpype.common.Fixture.callInt')
-
-    def testMatches(self):
-        js = JClass("java.lang.String")()
-        self.assertFalse(js.substring._matches(object()))
-        self.assertTrue(js.substring._matches(1))
-        self.assertTrue(js.substring._matches(1, 2))
-        self.assertFalse(js.substring._matches(1, 2, 3))
-
-
-class JMethodCodeTestCase(common.JPypeTestCase):
-
-    # The recursion limit is process wide; threads restoring each other's
-    # 150 would leave it there for later tests.
-    @common.threadUnsafe
-    def testCodeAtRecursionLimit(self):
-        # Building the code object can fail at the recursion limit; that
-        # error is raised, and a later access works.
-        s = JString('x')
-
-        def probe(d):
-            if d:
-                return probe(d - 1)
-            return s.length.__code__
-        old = sys.getrecursionlimit()
-        sys.setrecursionlimit(150)
-        try:
-            for d in range(150):
-                try:
-                    probe(d)
-                except RecursionError:
-                    pass
-        finally:
-            sys.setrecursionlimit(old)
-        self.assertIsNotNone(s.length.__code__)

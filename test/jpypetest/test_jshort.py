@@ -18,6 +18,7 @@
 import sys
 import jpype
 import common
+import subrun
 import random
 import _jpype
 import jpype
@@ -37,116 +38,6 @@ class JShortTestCase(common.JPypeTestCase):
     def setUp(self):
         common.JPypeTestCase.setUp(self)
         self.cls = JClass("jpype.common.Fixture")
-
-    @common.requireInstrumentation
-    def testJPNumberLong_int(self):
-        jd = JShort(1)
-        _jpype.fault("PyJPNumberLong_int")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            int(jd)
-        _jpype.fault("PyJPModule_getContext")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            int(jd)
-        int(jd)
-
-    @common.requireInstrumentation
-    def testJPNumberLong_float(self):
-        jd = JShort(1)
-        _jpype.fault("PyJPNumberLong_float")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            float(jd)
-        _jpype.fault("PyJPModule_getContext")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            float(jd)
-        float(jd)
-
-    @common.requireInstrumentation
-    def testJPNumberLong_str(self):
-        jd = JShort(1)
-        _jpype.fault("PyJPNumberLong_str")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            str(jd)
-        _jpype.fault("PyJPModule_getContext")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            str(jd)
-        str(jd)
-
-    @common.requireInstrumentation
-    def testJPNumberLong_repr(self):
-        jd = JShort(1)
-        _jpype.fault("PyJPNumberLong_repr")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            repr(jd)
-        _jpype.fault("PyJPModule_getContext")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            repr(jd)
-        repr(jd)
-
-    @common.requireInstrumentation
-    def testJPNumberLong_compare(self):
-        jd = JShort(1)
-        _jpype.fault("PyJPNumberLong_compare")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            jd == 1
-        _jpype.fault("PyJPModule_getContext")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            jd == 1
-        jd == 1
-
-    @common.requireInstrumentation
-    def testJPNumberLong_hash(self):
-        jd = JShort(1)
-        _jpype.fault("PyJPNumberLong_hash")
-        with self.assertRaises(SystemError):
-            hash(jd)
-        _jpype.fault("PyJPModule_getContext")
-        with self.assertRaises(SystemError):
-            hash(jd)
-        hash(jd)
-
-    @common.requireInstrumentation
-    def testFault(self):
-        _jpype.fault("JPShortType::findJavaConversion")
-        with self.assertRaises(SystemError):
-            JShort(1.0)
-
-    @common.requireInstrumentation
-    def testConversionFault(self):
-        _jpype.fault("JPShortType::findJavaConversion")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            JShort._canConvertToJava(object())
-
-    @common.requireInstrumentation
-    def testArrayFault(self):
-        ja = JArray(JShort)(5)
-        _jpype.fault("JPJavaFrame::NewShortArray")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            JArray(JShort)(1)
-        _jpype.fault("JPJavaFrame::SetShortArrayRegion")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            ja[0] = 0
-        _jpype.fault("JPJavaFrame::GetShortArrayRegion")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            print(ja[0])
-        _jpype.fault("JPJavaFrame::GetShortArrayElements")
-        # Special case, only BufferError is allowed from getBuffer
-        with self.assertRaises(BufferError):
-            memoryview(ja[0:3])
-        _jpype.fault("JPJavaFrame::ReleaseShortArrayElements")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            ja[0:3] = bytes([1, 2, 3])
-        _jpype.fault("JPJavaFrame::ReleaseShortArrayElements")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            jpype.JObject(ja[::2], jpype.JObject)
-        _jpype.fault("JPJavaFrame::ReleaseShortArrayElements")
-
-        def f():
-            # Special case no fault is allowed
-            memoryview(ja[0:3])
-        f()
-        _jpype.fault("JPShortType::setArrayRange")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            ja[1:3] = [0, 0]
 
     def testFromJShortWiden(self):
         self.assertEqual(JShort(JByte(123)), 123)
@@ -565,3 +456,128 @@ class JShortTestCase(common.JPypeTestCase):
             ja[:] = [1, 2, 3]
         with self.assertRaisesRegex(ValueError, "mismatch"):
             ja[:] = a
+
+
+@subrun.TestCase
+class JShortFaultTestCase(common.JPypeTestCase):
+    """Fault-injection tests of JShortTestCase.
+
+    ``_jpype.fault`` arms one trigger for the whole process, which any thread
+    can consume, so these tests cannot share an interpreter with tests that
+    run in parallel.  They run in their own, as ``test_fault.py`` does.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        # Runs in the subrun child, which has no conftest and thus no JVM.
+        subrun.startJVM(cls)
+
+    @common.requireInstrumentation
+    def testJPNumberLong_int(self):
+        jd = JShort(1)
+        _jpype.fault("PyJPNumberLong_int")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            int(jd)
+        _jpype.fault("PyJPModule_getContext")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            int(jd)
+        int(jd)
+
+    @common.requireInstrumentation
+    def testJPNumberLong_float(self):
+        jd = JShort(1)
+        _jpype.fault("PyJPNumberLong_float")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            float(jd)
+        _jpype.fault("PyJPModule_getContext")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            float(jd)
+        float(jd)
+
+    @common.requireInstrumentation
+    def testJPNumberLong_str(self):
+        jd = JShort(1)
+        _jpype.fault("PyJPNumberLong_str")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            str(jd)
+        _jpype.fault("PyJPModule_getContext")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            str(jd)
+        str(jd)
+
+    @common.requireInstrumentation
+    def testJPNumberLong_repr(self):
+        jd = JShort(1)
+        _jpype.fault("PyJPNumberLong_repr")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            repr(jd)
+        _jpype.fault("PyJPModule_getContext")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            repr(jd)
+        repr(jd)
+
+    @common.requireInstrumentation
+    def testJPNumberLong_compare(self):
+        jd = JShort(1)
+        _jpype.fault("PyJPNumberLong_compare")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            jd == 1
+        _jpype.fault("PyJPModule_getContext")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            jd == 1
+        jd == 1
+
+    @common.requireInstrumentation
+    def testJPNumberLong_hash(self):
+        jd = JShort(1)
+        _jpype.fault("PyJPNumberLong_hash")
+        with self.assertRaises(SystemError):
+            hash(jd)
+        _jpype.fault("PyJPModule_getContext")
+        with self.assertRaises(SystemError):
+            hash(jd)
+        hash(jd)
+
+    @common.requireInstrumentation
+    def testFault(self):
+        _jpype.fault("JPShortType::findJavaConversion")
+        with self.assertRaises(SystemError):
+            JShort(1.0)
+
+    @common.requireInstrumentation
+    def testConversionFault(self):
+        _jpype.fault("JPShortType::findJavaConversion")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            JShort._canConvertToJava(object())
+
+    @common.requireInstrumentation
+    def testArrayFault(self):
+        ja = JArray(JShort)(5)
+        _jpype.fault("JPJavaFrame::NewShortArray")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            JArray(JShort)(1)
+        _jpype.fault("JPJavaFrame::SetShortArrayRegion")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            ja[0] = 0
+        _jpype.fault("JPJavaFrame::GetShortArrayRegion")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            print(ja[0])
+        _jpype.fault("JPJavaFrame::GetShortArrayElements")
+        # Special case, only BufferError is allowed from getBuffer
+        with self.assertRaises(BufferError):
+            memoryview(ja[0:3])
+        _jpype.fault("JPJavaFrame::ReleaseShortArrayElements")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            ja[0:3] = bytes([1, 2, 3])
+        _jpype.fault("JPJavaFrame::ReleaseShortArrayElements")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            jpype.JObject(ja[::2], jpype.JObject)
+        _jpype.fault("JPJavaFrame::ReleaseShortArrayElements")
+
+        def f():
+            # Special case no fault is allowed
+            memoryview(ja[0:3])
+        f()
+        _jpype.fault("JPShortType::setArrayRange")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            ja[1:3] = [0, 0]

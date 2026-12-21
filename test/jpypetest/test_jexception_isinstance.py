@@ -46,7 +46,16 @@ class JExceptionIsInstanceTestCaseAfterJVM(common.JPypeTestCase):
         assert isinstance(java_ex, jpype.JException)
 
 
+@subrun.TestCase
 class JExceptionIsInstanceFaultTestCase(common.JPypeTestCase):
+    """The fault is armed for the whole process, which any thread can consume,
+    so this test runs in an interpreter of its own, as ``test_fault.py`` does.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        # Runs in the subrun child, which has no conftest and thus no JVM.
+        subrun.startJVM(cls)
 
     @common.requireInstrumentation
     def testFaultRaises(self):

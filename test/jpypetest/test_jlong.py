@@ -18,6 +18,7 @@
 import sys
 import jpype
 import common
+import subrun
 import random
 import _jpype
 import jpype
@@ -38,84 +39,6 @@ class JLongTestCase(common.JPypeTestCase):
         common.JPypeTestCase.setUp(self)
         self.cls = JClass("jpype.common.Fixture")
 
-    @common.requireInstrumentation
-    def testJPNumberLong_int(self):
-        jd = JLong(1)
-        _jpype.fault("PyJPNumberLong_int")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            int(jd)
-        _jpype.fault("PyJPModule_getContext")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            int(jd)
-        int(jd)
-
-    @common.requireInstrumentation
-    def testJPNumberLong_float(self):
-        jd = JLong(1)
-        _jpype.fault("PyJPNumberLong_float")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            float(jd)
-        _jpype.fault("PyJPModule_getContext")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            float(jd)
-        float(jd)
-
-    @common.requireInstrumentation
-    def testJPNumberLong_str(self):
-        jd = JLong(1)
-        _jpype.fault("PyJPNumberLong_str")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            str(jd)
-        _jpype.fault("PyJPModule_getContext")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            str(jd)
-        str(jd)
-
-    @common.requireInstrumentation
-    def testJPNumberLong_repr(self):
-        jd = JLong(1)
-        _jpype.fault("PyJPNumberLong_repr")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            repr(jd)
-        _jpype.fault("PyJPModule_getContext")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            repr(jd)
-        repr(jd)
-
-    @common.requireInstrumentation
-    def testJPNumberLong_compare(self):
-        jd = JLong(1)
-        _jpype.fault("PyJPNumberLong_compare")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            jd == 1
-        _jpype.fault("PyJPModule_getContext")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            jd == 1
-        jd == 1
-
-    @common.requireInstrumentation
-    def testJPNumberLong_hash(self):
-        jd = JLong(1)
-        _jpype.fault("PyJPNumberLong_hash")
-        with self.assertRaises(SystemError):
-            hash(jd)
-        _jpype.fault("PyJPModule_getContext")
-        with self.assertRaises(SystemError):
-            hash(jd)
-        hash(jd)
-
-    @common.requireInstrumentation
-    def testFault(self):
-        _jpype.fault("JPLongType::findJavaConversion")
-        with self.assertRaises(SystemError):
-            JLong(1.0)
-
-    @common.requireInstrumentation
-    def testConversionFault(self):
-        _jpype.fault("JPLongType::findJavaConversion")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            JLong._canConvertToJava(object())
-
     def testNumberConversions(self):
         # Plain (non-fault-injected) exercise of int()/float()/str()/repr()
         # on a JLong -- the testJPNumberLong_* tests above cover the same
@@ -130,38 +53,6 @@ class JLongTestCase(common.JPypeTestCase):
         self.assertEqual(float(jd), 1.0)
         self.assertEqual(str(jd), "1")
         self.assertIsInstance(repr(jd), str)
-
-    @common.requireInstrumentation
-    def testArrayFault(self):
-        ja = JArray(JLong)(5)
-        _jpype.fault("JPJavaFrame::NewLongArray")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            JArray(JLong)(1)
-        _jpype.fault("JPJavaFrame::SetLongArrayRegion")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            ja[0] = 0
-        _jpype.fault("JPJavaFrame::GetLongArrayRegion")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            print(ja[0])
-        _jpype.fault("JPJavaFrame::GetLongArrayElements")
-        # Special case, only BufferError is allowed from getBuffer
-        with self.assertRaises(BufferError):
-            memoryview(ja[0:3])
-        _jpype.fault("JPJavaFrame::ReleaseLongArrayElements")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            ja[0:3] = bytes([1, 2, 3])
-        _jpype.fault("JPJavaFrame::ReleaseLongArrayElements")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            jpype.JObject(ja[::2], jpype.JObject)
-        _jpype.fault("JPJavaFrame::ReleaseLongArrayElements")
-
-        def f():
-            # Special case no fault is allowed
-            memoryview(ja[0:3])
-        f()
-        _jpype.fault("JPLongType::setArrayRange")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            ja[1:3] = [0, 0]
 
     def testFromJLongWiden_2(self):
         self.assertEqual(JLong(JByte(123)), 123)
@@ -591,3 +482,128 @@ class JLongTestCase(common.JPypeTestCase):
             ja[:] = [1, 2, 3]
         with self.assertRaisesRegex(ValueError, "mismatch"):
             ja[:] = a
+
+
+@subrun.TestCase
+class JLongFaultTestCase(common.JPypeTestCase):
+    """Fault-injection tests of JLongTestCase.
+
+    ``_jpype.fault`` arms one trigger for the whole process, which any thread
+    can consume, so these tests cannot share an interpreter with tests that
+    run in parallel.  They run in their own, as ``test_fault.py`` does.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        # Runs in the subrun child, which has no conftest and thus no JVM.
+        subrun.startJVM(cls)
+
+    @common.requireInstrumentation
+    def testJPNumberLong_int(self):
+        jd = JLong(1)
+        _jpype.fault("PyJPNumberLong_int")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            int(jd)
+        _jpype.fault("PyJPModule_getContext")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            int(jd)
+        int(jd)
+
+    @common.requireInstrumentation
+    def testJPNumberLong_float(self):
+        jd = JLong(1)
+        _jpype.fault("PyJPNumberLong_float")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            float(jd)
+        _jpype.fault("PyJPModule_getContext")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            float(jd)
+        float(jd)
+
+    @common.requireInstrumentation
+    def testJPNumberLong_str(self):
+        jd = JLong(1)
+        _jpype.fault("PyJPNumberLong_str")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            str(jd)
+        _jpype.fault("PyJPModule_getContext")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            str(jd)
+        str(jd)
+
+    @common.requireInstrumentation
+    def testJPNumberLong_repr(self):
+        jd = JLong(1)
+        _jpype.fault("PyJPNumberLong_repr")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            repr(jd)
+        _jpype.fault("PyJPModule_getContext")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            repr(jd)
+        repr(jd)
+
+    @common.requireInstrumentation
+    def testJPNumberLong_compare(self):
+        jd = JLong(1)
+        _jpype.fault("PyJPNumberLong_compare")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            jd == 1
+        _jpype.fault("PyJPModule_getContext")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            jd == 1
+        jd == 1
+
+    @common.requireInstrumentation
+    def testJPNumberLong_hash(self):
+        jd = JLong(1)
+        _jpype.fault("PyJPNumberLong_hash")
+        with self.assertRaises(SystemError):
+            hash(jd)
+        _jpype.fault("PyJPModule_getContext")
+        with self.assertRaises(SystemError):
+            hash(jd)
+        hash(jd)
+
+    @common.requireInstrumentation
+    def testFault(self):
+        _jpype.fault("JPLongType::findJavaConversion")
+        with self.assertRaises(SystemError):
+            JLong(1.0)
+
+    @common.requireInstrumentation
+    def testConversionFault(self):
+        _jpype.fault("JPLongType::findJavaConversion")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            JLong._canConvertToJava(object())
+
+    @common.requireInstrumentation
+    def testArrayFault(self):
+        ja = JArray(JLong)(5)
+        _jpype.fault("JPJavaFrame::NewLongArray")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            JArray(JLong)(1)
+        _jpype.fault("JPJavaFrame::SetLongArrayRegion")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            ja[0] = 0
+        _jpype.fault("JPJavaFrame::GetLongArrayRegion")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            print(ja[0])
+        _jpype.fault("JPJavaFrame::GetLongArrayElements")
+        # Special case, only BufferError is allowed from getBuffer
+        with self.assertRaises(BufferError):
+            memoryview(ja[0:3])
+        _jpype.fault("JPJavaFrame::ReleaseLongArrayElements")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            ja[0:3] = bytes([1, 2, 3])
+        _jpype.fault("JPJavaFrame::ReleaseLongArrayElements")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            jpype.JObject(ja[::2], jpype.JObject)
+        _jpype.fault("JPJavaFrame::ReleaseLongArrayElements")
+
+        def f():
+            # Special case no fault is allowed
+            memoryview(ja[0:3])
+        f()
+        _jpype.fault("JPLongType::setArrayRange")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            ja[1:3] = [0, 0]

@@ -18,6 +18,7 @@
 import _jpype
 import jpype
 import common
+import subrun
 from jpype.types import *
 
 
@@ -43,64 +44,6 @@ class JChar2TestCase(common.JPypeTestCase):
 
     def testCharCastFloat(self):
         self.assertEqual(ord(jpype.JChar(65.0)), 65)
-
-    @common.requireInstrumentation
-    def testJPChar_new(self):
-        _jpype.fault("PyJPChar_new")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            JChar("a")
-        _jpype.fault("PyJPModule_getContext")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            JChar("a")
-        JChar("a")
-
-    @common.requireInstrumentation
-    def testJPChar_str(self):
-        jc = JChar("a")
-        _jpype.fault("PyJPChar_str")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            str(jc)
-
-    @common.requireInstrumentation
-    def testJCharGetJavaConversion(self):
-        _jpype.fault("JPCharType::findJavaConversion")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            JChar._canConvertToJava(object())
-
-    @common.requireInstrumentation
-    def testJPJavaFrameCharArray(self):
-        ja = JArray(JChar)(5)
-        _jpype.fault("JPJavaFrame::NewCharArray")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            JArray(JChar)(1)
-        _jpype.fault("JPJavaFrame::SetCharArrayRegion")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            ja[0] = 0
-        _jpype.fault("JPJavaFrame::GetCharArrayRegion")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            print(ja[0])
-        _jpype.fault("JPJavaFrame::GetCharArrayElements")
-        # Special case, only BufferError is allowed from getBuffer
-        with self.assertRaises(BufferError):
-            memoryview(ja[0:3])
-        _jpype.fault("JPJavaFrame::ReleaseCharArrayElements")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            ja[0:3] = bytes([1, 2, 3])
-        # Not sure why this one changed.
-        _jpype.fault("JPJavaFrame::ReleaseCharArrayElements")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            jpype.JObject(ja[::2], jpype.JObject)
-        _jpype.fault("JPJavaFrame::ReleaseCharArrayElements")
-
-        def f():
-            # Special case no fault is allowed
-            memoryview(ja[0:3])
-        f()
-        # codeql[py/similar-function]
-        ja = JArray(JChar)(5)
-        _jpype.fault("JPCharType::setArrayRange")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            ja[1:3] = [0, 0]
 
     def testFromObject(self):
         ja = JArray(JChar)(5)
@@ -552,3 +495,76 @@ class JCharTestCase_2(common.JPypeTestCase):
                     op(c, null)
                 with self.assertRaises(TypeError, msg=msg):
                     op(null, c)
+
+
+@subrun.TestCase
+class JCharFaultTestCase(common.JPypeTestCase):
+    """Fault-injection tests of JChar2TestCase.
+
+    ``_jpype.fault`` arms one trigger for the whole process, which any thread
+    can consume, so these tests cannot share an interpreter with tests that
+    run in parallel.  They run in their own, as ``test_fault.py`` does.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        # Runs in the subrun child, which has no conftest and thus no JVM.
+        subrun.startJVM(cls)
+
+    @common.requireInstrumentation
+    def testJPChar_new(self):
+        _jpype.fault("PyJPChar_new")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            JChar("a")
+        _jpype.fault("PyJPModule_getContext")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            JChar("a")
+        JChar("a")
+
+    @common.requireInstrumentation
+    def testJPChar_str(self):
+        jc = JChar("a")
+        _jpype.fault("PyJPChar_str")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            str(jc)
+
+    @common.requireInstrumentation
+    def testJCharGetJavaConversion(self):
+        _jpype.fault("JPCharType::findJavaConversion")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            JChar._canConvertToJava(object())
+
+    @common.requireInstrumentation
+    def testJPJavaFrameCharArray(self):
+        ja = JArray(JChar)(5)
+        _jpype.fault("JPJavaFrame::NewCharArray")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            JArray(JChar)(1)
+        _jpype.fault("JPJavaFrame::SetCharArrayRegion")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            ja[0] = 0
+        _jpype.fault("JPJavaFrame::GetCharArrayRegion")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            print(ja[0])
+        _jpype.fault("JPJavaFrame::GetCharArrayElements")
+        # Special case, only BufferError is allowed from getBuffer
+        with self.assertRaises(BufferError):
+            memoryview(ja[0:3])
+        _jpype.fault("JPJavaFrame::ReleaseCharArrayElements")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            ja[0:3] = bytes([1, 2, 3])
+        # Not sure why this one changed.
+        _jpype.fault("JPJavaFrame::ReleaseCharArrayElements")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            jpype.JObject(ja[::2], jpype.JObject)
+        _jpype.fault("JPJavaFrame::ReleaseCharArrayElements")
+
+        def f():
+            # Special case no fault is allowed
+            memoryview(ja[0:3])
+        f()
+        # codeql[py/similar-function]
+        ja = JArray(JChar)(5)
+        _jpype.fault("JPCharType::setArrayRange")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            ja[1:3] = [0, 0]

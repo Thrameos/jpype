@@ -18,6 +18,7 @@
 import jpype
 import jpype.imports
 import common
+import subrun
 import sys
 import importlib
 import pytest
@@ -199,15 +200,6 @@ class CoverageCase(common.JPypeTestCase):
         with self.assertRaises(TypeError):
             JArray2(jpype.JInt)
 
-    @common.requireInstrumentation
-    def testJStringFail(self):
-        _jpype.fault("PyJPClass_new::verify")
-
-        class JString2(jpype.JString, internal=True):
-            pass
-        with self.assertRaises(TypeError):
-            JString2("foo")
-
     def testCustomizerLate(self):
         with self.assertRaises(TypeError):
             @jpype.JImplementationFor("java.lang.Object", base=True)
@@ -298,3 +290,27 @@ class CoverageCase(common.JPypeTestCase):
             func.return_value = False
             with self.assertRaisesRegex(ImportError, "jvm"):
                 import mil.spec  # type: ignore
+
+
+@subrun.TestCase
+class CoverageFaultCase(common.JPypeTestCase):
+    """Fault-injection tests of CoverageCase.
+
+    ``_jpype.fault`` arms one trigger for the whole process, which any thread
+    can consume, so these tests cannot share an interpreter with tests that
+    run in parallel.  They run in their own, as ``test_fault.py`` does.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        # Runs in the subrun child, which has no conftest and thus no JVM.
+        subrun.startJVM(cls)
+
+    @common.requireInstrumentation
+    def testJStringFail(self):
+        _jpype.fault("PyJPClass_new::verify")
+
+        class JString2(jpype.JString, internal=True):
+            pass
+        with self.assertRaises(TypeError):
+            JString2("foo")

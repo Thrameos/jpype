@@ -20,6 +20,7 @@ import jpype
 from jpype.types import *
 from jpype import java
 import common
+import subrun
 try:
     import numpy as np
 except ImportError:
@@ -188,24 +189,11 @@ class JClassTestCase(common.JPypeTestCase):
             ja[:] = [1, 2, object(), 3]
         ja[:] = [1, 2, 3, 4]
 
-    @common.requireInstrumentation
-    def testArraySetRangeFault(self):
-        _jpype.fault("JPClass::setArrayRange")
-        ja = JArray(JObject)(4)
-        with self.assertRaisesRegex(SystemError, "fault"):
-            ja[:] = [1, 2, 3, 4]
-
     def testAssignClass(self):
         self.fixture.object_field = JClass("java.lang.StringBuilder")
         self.assertIsInstance(self.fixture.object_field, jpype.java.lang.Class)
         self.assertEqual(self.fixture.object_field,
                          JClass("java.lang.StringBuilder"))
-
-    @common.requireInstrumentation
-    def testSetFinalField(self):
-        _jpype.fault("JPField::setStaticAttribute")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            self.fixture.static_object_field = None
 
     def testHashCodeMinusOne(self):
         # -1 is CPython's hash error sentinel; a Java hashCode() of -1 must
@@ -319,3 +307,35 @@ class JClassTestCase(common.JPypeTestCase):
         self.assertFalse(jo == JInt(0))
         self.assertTrue(JInt(0) != jo)
         self.assertFalse(JInt(0) == jo)
+
+
+@subrun.TestCase
+class JObjectFaultTestCase(common.JPypeTestCase):
+    """Fault-injection tests of JClassTestCase.
+
+    ``_jpype.fault`` arms one trigger for the whole process, which any thread
+    can consume, so these tests cannot share an interpreter with tests that
+    run in parallel.  They run in their own, as ``test_fault.py`` does.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        # Runs in the subrun child, which has no conftest and thus no JVM.
+        subrun.startJVM(cls)
+
+    def setUp(self):
+        common.JPypeTestCase.setUp(self)
+        self.fixture = JClass("jpype.common.Fixture")()
+
+    @common.requireInstrumentation
+    def testArraySetRangeFault(self):
+        _jpype.fault("JPClass::setArrayRange")
+        ja = JArray(JObject)(4)
+        with self.assertRaisesRegex(SystemError, "fault"):
+            ja[:] = [1, 2, 3, 4]
+
+    @common.requireInstrumentation
+    def testSetFinalField(self):
+        _jpype.fault("JPField::setStaticAttribute")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            self.fixture.static_object_field = None

@@ -26,6 +26,7 @@ import jpype
 import pytest
 
 import common
+import subrun
 
 
 class JPypeDeprecationWarningTestCase(unittest.TestCase):
@@ -44,10 +45,6 @@ class JPypeDeprecationWarningTestCase(unittest.TestCase):
             pass
         with self.assertWarns(jpype.JPypeDeprecationWarning):
             foo()
-
-    def testPytestDeprecatedCall(self):
-        with pytest.deprecated_call():
-            warnings.warn("x", jpype.JPypeDeprecationWarning)
 
     def testShownByDefaultFromLibraryCode(self):
         # Warn from a module that is not __main__, in a fresh interpreter
@@ -75,3 +72,17 @@ class JPypeDeprecationWarningJVMTestCase(common.JPypeTestCase):
     def testJObjectWithPythonType(self):
         with self.assertWarns(jpype.JPypeDeprecationWarning):
             jpype.JObject(None, object)
+
+
+@subrun.TestCase
+class JPypeDeprecationCallTestCase(unittest.TestCase):
+    """A test that records warnings with ``pytest.deprecated_call``.
+
+    It records them through ``warnings.catch_warnings``, whose state is shared
+    by all threads before Python 3.14, so it runs in an interpreter of its own
+    rather than next to tests that run in parallel.
+    """
+
+    def testPytestDeprecatedCall(self):
+        with pytest.deprecated_call():
+            warnings.warn("x", jpype.JPypeDeprecationWarning)

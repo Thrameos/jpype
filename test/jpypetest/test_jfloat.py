@@ -21,6 +21,7 @@ from unittest.util import safe_repr
 import _jpype
 
 import common
+import subrun
 import jpype
 from jpype import java
 from jpype.types import *
@@ -55,84 +56,6 @@ class JFloatTestCase(common.JPypeTestCase):
                                                      safe_repr(y)))
         raise self.failureException(msg)
 
-    @common.requireInstrumentation
-    def testJPNumberFloat_int(self):
-        jd = JFloat(1)
-        _jpype.fault("PyJPNumberFloat_int")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            int(jd)
-        _jpype.fault("PyJPModule_getContext")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            int(jd)
-        int(jd)
-
-    @common.requireInstrumentation
-    def testJPNumberFloat_float(self):
-        jd = JFloat(1)
-        _jpype.fault("PyJPNumberFloat_float")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            float(jd)
-        _jpype.fault("PyJPModule_getContext")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            float(jd)
-        float(jd)
-
-    @common.requireInstrumentation
-    def testJPNumberFloat_str(self):
-        jd = JFloat(1)
-        _jpype.fault("PyJPNumberFloat_str")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            str(jd)
-        _jpype.fault("PyJPModule_getContext")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            str(jd)
-        str(jd)
-
-    @common.requireInstrumentation
-    def testJPNumberFloat_repr(self):
-        jd = JFloat(1)
-        _jpype.fault("PyJPNumberFloat_repr")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            repr(jd)
-        _jpype.fault("PyJPModule_getContext")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            repr(jd)
-        repr(jd)
-
-    @common.requireInstrumentation
-    def testJPNumberFloat_compare(self):
-        jd = JFloat(1)
-        _jpype.fault("PyJPNumberFloat_compare")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            jd == 1
-        _jpype.fault("PyJPModule_getContext")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            jd == 1
-        jd == 1
-
-    @common.requireInstrumentation
-    def testJPNumberFloat_hash(self):
-        jd = JFloat(1)
-        _jpype.fault("PyJPNumberFloat_hash")
-        with self.assertRaises(SystemError):
-            hash(jd)
-        _jpype.fault("PyJPModule_getContext")
-        with self.assertRaises(SystemError):
-            hash(jd)
-        hash(jd)
-
-    @common.requireInstrumentation
-    def testFault(self):
-        _jpype.fault("JPFloatType::findJavaConversion")
-        with self.assertRaises(SystemError):
-            JFloat(1.0)
-
-    @common.requireInstrumentation
-    def testConversionFault(self):
-        _jpype.fault("JPFloatType::findJavaConversion")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            JFloat._canConvertToJava(object())
-
     def testNumberConversions(self):
         # Plain (non-fault-injected) exercise of int()/float()/str()/repr()
         # on a JFloat -- see JLongTestCase.testNumberConversions in
@@ -144,38 +67,6 @@ class JFloatTestCase(common.JPypeTestCase):
         self.assertEqual(float(jd), 1.5)
         self.assertEqual(str(jd), "1.5")
         self.assertIsInstance(repr(jd), str)
-
-    @common.requireInstrumentation
-    def testArrayFault(self):
-        ja = JArray(JFloat)(5)
-        _jpype.fault("JPJavaFrame::NewFloatArray")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            JArray(JFloat)(1)
-        _jpype.fault("JPJavaFrame::SetFloatArrayRegion")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            ja[0] = 0
-        _jpype.fault("JPJavaFrame::GetFloatArrayRegion")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            print(ja[0])
-        _jpype.fault("JPJavaFrame::GetFloatArrayElements")
-        # Special case, only BufferError is allowed from getBuffer
-        with self.assertRaises(BufferError):
-            memoryview(ja[0:3])
-        _jpype.fault("JPJavaFrame::ReleaseFloatArrayElements")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            ja[0:3] = bytes([1, 2, 3])
-        _jpype.fault("JPJavaFrame::ReleaseFloatArrayElements")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            jpype.JObject(ja[::2], jpype.JObject)
-        _jpype.fault("JPJavaFrame::ReleaseFloatArrayElements")
-
-        def f():
-            # Special case no fault is allowed
-            memoryview(ja[0:3])
-        f()
-        _jpype.fault("JPFloatType::setArrayRange")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            ja[1:3] = [0, 0]
 
     def testFromJIntWiden(self):
         self.assertEqual(JFloat(JByte(123)), 123)
@@ -470,3 +361,127 @@ class JFloatTestCase(common.JPypeTestCase):
         jarr = JArray(JFloat)(a)
         self.assertTrue(np.isnan(jarr[0]))
 
+
+@subrun.TestCase
+class JFloatFaultTestCase(common.JPypeTestCase):
+    """Fault-injection tests of JFloatTestCase.
+
+    ``_jpype.fault`` arms one trigger for the whole process, which any thread
+    can consume, so these tests cannot share an interpreter with tests that
+    run in parallel.  They run in their own, as ``test_fault.py`` does.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        # Runs in the subrun child, which has no conftest and thus no JVM.
+        subrun.startJVM(cls)
+
+    @common.requireInstrumentation
+    def testJPNumberFloat_int(self):
+        jd = JFloat(1)
+        _jpype.fault("PyJPNumberFloat_int")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            int(jd)
+        _jpype.fault("PyJPModule_getContext")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            int(jd)
+        int(jd)
+
+    @common.requireInstrumentation
+    def testJPNumberFloat_float(self):
+        jd = JFloat(1)
+        _jpype.fault("PyJPNumberFloat_float")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            float(jd)
+        _jpype.fault("PyJPModule_getContext")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            float(jd)
+        float(jd)
+
+    @common.requireInstrumentation
+    def testJPNumberFloat_str(self):
+        jd = JFloat(1)
+        _jpype.fault("PyJPNumberFloat_str")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            str(jd)
+        _jpype.fault("PyJPModule_getContext")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            str(jd)
+        str(jd)
+
+    @common.requireInstrumentation
+    def testJPNumberFloat_repr(self):
+        jd = JFloat(1)
+        _jpype.fault("PyJPNumberFloat_repr")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            repr(jd)
+        _jpype.fault("PyJPModule_getContext")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            repr(jd)
+        repr(jd)
+
+    @common.requireInstrumentation
+    def testJPNumberFloat_compare(self):
+        jd = JFloat(1)
+        _jpype.fault("PyJPNumberFloat_compare")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            jd == 1
+        _jpype.fault("PyJPModule_getContext")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            jd == 1
+        jd == 1
+
+    @common.requireInstrumentation
+    def testJPNumberFloat_hash(self):
+        jd = JFloat(1)
+        _jpype.fault("PyJPNumberFloat_hash")
+        with self.assertRaises(SystemError):
+            hash(jd)
+        _jpype.fault("PyJPModule_getContext")
+        with self.assertRaises(SystemError):
+            hash(jd)
+        hash(jd)
+
+    @common.requireInstrumentation
+    def testFault(self):
+        _jpype.fault("JPFloatType::findJavaConversion")
+        with self.assertRaises(SystemError):
+            JFloat(1.0)
+
+    @common.requireInstrumentation
+    def testConversionFault(self):
+        _jpype.fault("JPFloatType::findJavaConversion")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            JFloat._canConvertToJava(object())
+
+    @common.requireInstrumentation
+    def testArrayFault(self):
+        ja = JArray(JFloat)(5)
+        _jpype.fault("JPJavaFrame::NewFloatArray")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            JArray(JFloat)(1)
+        _jpype.fault("JPJavaFrame::SetFloatArrayRegion")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            ja[0] = 0
+        _jpype.fault("JPJavaFrame::GetFloatArrayRegion")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            print(ja[0])
+        _jpype.fault("JPJavaFrame::GetFloatArrayElements")
+        # Special case, only BufferError is allowed from getBuffer
+        with self.assertRaises(BufferError):
+            memoryview(ja[0:3])
+        _jpype.fault("JPJavaFrame::ReleaseFloatArrayElements")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            ja[0:3] = bytes([1, 2, 3])
+        _jpype.fault("JPJavaFrame::ReleaseFloatArrayElements")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            jpype.JObject(ja[::2], jpype.JObject)
+        _jpype.fault("JPJavaFrame::ReleaseFloatArrayElements")
+
+        def f():
+            # Special case no fault is allowed
+            memoryview(ja[0:3])
+        f()
+        _jpype.fault("JPFloatType::setArrayRange")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            ja[1:3] = [0, 0]

@@ -985,6 +985,12 @@ are marked automatically.  To check a new test, run it with
 ``--parallel-threads=4`` on a free-threaded build with ``PYTHON_GIL=0``.
 A test that needs several threads to show a race should use
 ``common.runConcurrently`` and be marked thread-unsafe itself.
+A test that arms ``_jpype.fault`` does not belong in the class of its
+neighbours: the fault is one trigger for the whole process, which any thread
+can consume, and a fault during the first use of a class leaves that class
+failed for the rest of the process.  Put such tests in a ``@subrun.TestCase``
+class whose ``setUpClass`` calls ``subrun.startJVM(cls)``; it runs in its own
+interpreter and JVM, started with the options of the pytest process.
 
 
 Debugging issues

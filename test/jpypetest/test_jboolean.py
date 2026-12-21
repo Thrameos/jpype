@@ -22,6 +22,7 @@ import sys
 import logging
 import time
 import common
+import subrun
 try:
     import numpy as np
 except ImportError:
@@ -32,36 +33,6 @@ class JBooleanTestCase(common.JPypeTestCase):
     def setUp(self):
         common.JPypeTestCase.setUp(self)
         self.Test = jpype.JClass("jpype.common.Fixture")()
-
-    @common.requireInstrumentation
-    def testJPBoolean_str(self):
-        jb = JBoolean(True)
-        _jpype.fault("PyJPBoolean_str")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            str(jb)
-        _jpype.fault("PyJPModule_getContext")
-        str(jb)
-
-    @common.requireInstrumentation
-    def testJPBooleanType(self):
-        # codeql[py/similar-function]
-        ja = JArray(JBoolean)(5)
-        _jpype.fault("JPBooleanType::setArrayRange")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            ja[1:3] = [0, 0]
-        with self.assertRaises(TypeError):
-            ja[1] = object()
-        jf = JClass("jpype.common.Fixture")
-        with self.assertRaises(TypeError):
-            jf.static_bool_field = object()
-        with self.assertRaises(TypeError):
-            jf().bool_field = object()
-
-    @common.requireInstrumentation
-    def testJBooleanGetJavaConversion(self):
-        _jpype.fault("JPBooleanType::findJavaConversion")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            JBoolean._canConvertToJava(object())
 
     def testBooleanFromInt(self):
         self.assertEqual(self.Test.callBoolean(int(123)), True)
@@ -163,3 +134,48 @@ class JBooleanTestCase(common.JPypeTestCase):
             ja[:] = [1, 2, 3]
         with self.assertRaisesRegex(ValueError, "mismatch"):
             ja[:] = a
+
+
+@subrun.TestCase
+class JBooleanFaultTestCase(common.JPypeTestCase):
+    """Fault-injection tests of JBooleanTestCase.
+
+    ``_jpype.fault`` arms one trigger for the whole process, which any thread
+    can consume, so these tests cannot share an interpreter with tests that
+    run in parallel.  They run in their own, as ``test_fault.py`` does.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        # Runs in the subrun child, which has no conftest and thus no JVM.
+        subrun.startJVM(cls)
+
+    @common.requireInstrumentation
+    def testJPBoolean_str(self):
+        jb = JBoolean(True)
+        _jpype.fault("PyJPBoolean_str")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            str(jb)
+        _jpype.fault("PyJPModule_getContext")
+        str(jb)
+
+    @common.requireInstrumentation
+    def testJPBooleanType(self):
+        # codeql[py/similar-function]
+        ja = JArray(JBoolean)(5)
+        _jpype.fault("JPBooleanType::setArrayRange")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            ja[1:3] = [0, 0]
+        with self.assertRaises(TypeError):
+            ja[1] = object()
+        jf = JClass("jpype.common.Fixture")
+        with self.assertRaises(TypeError):
+            jf.static_bool_field = object()
+        with self.assertRaises(TypeError):
+            jf().bool_field = object()
+
+    @common.requireInstrumentation
+    def testJBooleanGetJavaConversion(self):
+        _jpype.fault("JPBooleanType::findJavaConversion")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            JBoolean._canConvertToJava(object())

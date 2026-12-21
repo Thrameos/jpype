@@ -22,6 +22,7 @@ import jpype
 from jpype.types import *
 from jpype import JPackage, java
 import common
+import subrun
 try:
     import numpy as np
 except ImportError:
@@ -34,15 +35,6 @@ class ArrayTestCase(common.JPypeTestCase):
         common.JPypeTestCase.setUp(self)
         self.VALUES = [12234, 1234, 234, 1324, 424, 234, 234, 142, 5, 251, 242, 35, 235, 62,
                        1235, 46, 245132, 51, 2, 3, 4]
-
-    @common.requireInstrumentation
-    def testJPArray_init(self):
-        _jpype.fault("PyJPArray_init")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            JArray(JInt)(5)
-        _jpype.fault("PyJPModule_getContext")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            JArray(JInt)(5)
 
     def testJPArray_initExc(self):
         with self.assertRaises(TypeError):
@@ -68,33 +60,6 @@ class ArrayTestCase(common.JPypeTestCase):
         with self.assertRaises(ValueError):
             JArray(JInt)(badlist([1, 2, 3]))
 
-    @common.requireInstrumentation
-    def testJPArray_repr(self):
-        ja = JArray(JInt)(5)
-        _jpype.fault("PyJPArray_repr")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            repr(ja)
-
-    @common.requireInstrumentation
-    def testJPArray_len(self):
-        ja = JArray(JInt)(5)
-        _jpype.fault("PyJPArray_len")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            len(ja)
-        _jpype.fault("PyJPModule_getContext")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            len(ja)
-
-    @common.requireInstrumentation
-    def testJPArray_getArrayItem(self):
-        ja = JArray(JInt)(5)
-        _jpype.fault("PyJPArray_getArrayItem")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            print(ja[0])
-        _jpype.fault("PyJPModule_getContext")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            print(ja[0])
-
     def testJPArray_getArrayItemExc(self):
         ja = JArray(JInt)(5)
         with self.assertRaises(TypeError):
@@ -103,110 +68,12 @@ class ArrayTestCase(common.JPypeTestCase):
             ja[slice(0, 0, 0)]
         self.assertEqual(len(JArray(JInt)(5)[4:1]), 0)
 
-    @common.requireInstrumentation
-    def testJPArray_assignSubscript(self):
-        ja = JArray(JInt)(5)
-        _jpype.fault("PyJPArray_assignSubscript")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            ja[0:2] = 1
-        _jpype.fault("PyJPArray_assignSubscript")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            ja[0] = 1
-        _jpype.fault("PyJPModule_getContext")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            ja[0:2] = 1
-
     def testJPArray_assignSubscriptExc(self):
         ja = JArray(JInt)(5)
         with self.assertRaises(ValueError):
             del ja[0:2]
         with self.assertRaises(ValueError):
             ja[slice(0, 0, 0)] = 1
-
-    @common.requireInstrumentation
-    def testJPArray_getBuffer(self):
-        _jpype.fault("PyJPArray_getBuffer")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            ja = JArray(JInt, 2)(5)
-            m = memoryview(ja)
-            # codeql[py/unnecessary-delete]
-            del m
-
-    @common.requireInstrumentation
-    def testJPArrayPrimitive_getBuffer(self):
-        _jpype.fault("PyJPArrayPrimitive_getBuffer")
-
-        def f():
-            ja = JArray(JInt)(5)
-            m = memoryview(ja)
-            # codeql[py/unnecessary-delete]
-            del m
-        with self.assertRaisesRegex(SystemError, "fault"):
-            f()
-        with self.assertRaises(BufferError):
-            memoryview(JArray(JInt, 2)([[1, 2], [1], [1, 2, 3]]))
-        _jpype.fault("PyJPModule_getContext")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            f()
-
-    @common.requireInstrumentation
-    def testJPArray_null(self):
-        _jpype.fault("PyJPArray_init.null")
-        null = JArray(JInt)(object())
-        with self.assertRaises(ValueError):
-            len(null)
-        with self.assertRaises(ValueError):
-            null[0]
-        with self.assertRaises(ValueError):
-            null[0] = 1
-        with self.assertRaises(ValueError):
-            memoryview(null)
-        null = JArray(JObject)(object())
-        with self.assertRaises(ValueError):
-            memoryview(null)
-        _jpype.fault("PyJPModule_getContext")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            memoryview(null)
-        # Not exercisable: a Java slot left unassigned this way is
-        # indistinguishable from a legitimate Java null once the wrapper's
-        # class comes from its type rather than per-instance storage (see
-        # PyJPValue_getJValue in pyjp_value.cpp), so the raw C-level str()
-        # no longer errors here (JArray's own __str__ override still does).
-        self.assertEqual(_jpype._JObject.__str__(null), 'null')
-        self.assertEqual(hash(null), hash(None))
-
-    @common.requireInstrumentation
-    def testJPArrayNew(self):
-        ja = JArray(JInt)
-        _jpype.fault("JPArray::JPArray")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            ja(5)
-        j = ja(5)
-        _jpype.fault("JPArray::JPArraySlice")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            j[0:2:1]
-
-    @common.requireInstrumentation
-    def testJArrayClassConvertToVector(self):
-        Path = JClass("java.nio.file.Paths")
-        _jpype.fault("JPArrayClass::convertToJavaVector")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            Path.get("foo", "bar")
-
-    @common.requireInstrumentation
-    def testJArrayGetJavaConversion(self):
-        ja = JArray(JInt)
-        _jpype.fault("JPArrayClass::findJavaConversion")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            ja._canConvertToJava(object())
-
-    @common.requireInstrumentation
-    def testJArrayConvertToPythonObject(self):
-        jl = JClass('java.util.ArrayList')()
-        jl.add(JArray(JInt)(3))
-        _jpype.fault("JPArrayClass::convertToPythonObject")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            jl.get(0)
 
     def testReadArray(self):
         t = JClass("jpype.array.TestArray")()
@@ -570,37 +437,6 @@ class ArrayTestCase(common.JPypeTestCase):
         with self.assertRaises(TypeError):
             JArray.of(a)
 
-    @common.requireInstrumentation
-    def testArrayOfFaults(self):
-        b = bytes([1, 2, 3])
-        _jpype.fault("JPJavaFrame::assemble")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            JArray.of(b, JInt)
-        _jpype.fault("JPBooleanType::newMultiArray")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            JArray.of(b, JBoolean)
-        _jpype.fault("JPCharType::newMultiArray")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            JArray.of(b, JChar)
-        _jpype.fault("JPByteType::newMultiArray")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            JArray.of(b, JByte)
-        _jpype.fault("JPShortType::newMultiArray")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            JArray.of(b, JShort)
-        _jpype.fault("JPIntType::newMultiArray")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            JArray.of(b, JInt)
-        _jpype.fault("JPLongType::newMultiArray")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            JArray.of(b, JLong)
-        _jpype.fault("JPFloatType::newMultiArray")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            JArray.of(b, JFloat)
-        _jpype.fault("JPDoubleType::newMultiArray")
-        with self.assertRaisesRegex(SystemError, "fault"):
-            JArray.of(b, JDouble)
-
     def testJArrayDimTooBig(self):
         with self.assertRaises(ValueError):
             jpype.JArray(jpype.JInt, 10000)
@@ -867,3 +703,183 @@ class ArrayFromCtypesTestCase(common.JPypeTestCase):
         import ctypes
         buf = JClass("java.nio.IntBuffer").wrap((ctypes.c_int32 * 3)(1, 2, 3))
         self.assertEqual(list(buf.array()), [1, 2, 3])
+
+
+@subrun.TestCase
+class ArrayFaultTestCase(common.JPypeTestCase):
+    """Fault-injection tests of ArrayTestCase.
+
+    ``_jpype.fault`` arms one trigger for the whole process, which any thread
+    can consume, so these tests cannot share an interpreter with tests that
+    run in parallel.  They run in their own, as ``test_fault.py`` does.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        # Runs in the subrun child, which has no conftest and thus no JVM.
+        subrun.startJVM(cls)
+
+    @common.requireInstrumentation
+    def testJPArray_init(self):
+        _jpype.fault("PyJPArray_init")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            JArray(JInt)(5)
+        _jpype.fault("PyJPModule_getContext")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            JArray(JInt)(5)
+
+    @common.requireInstrumentation
+    def testJPArray_repr(self):
+        ja = JArray(JInt)(5)
+        _jpype.fault("PyJPArray_repr")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            repr(ja)
+
+    @common.requireInstrumentation
+    def testJPArray_len(self):
+        ja = JArray(JInt)(5)
+        _jpype.fault("PyJPArray_len")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            len(ja)
+        _jpype.fault("PyJPModule_getContext")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            len(ja)
+
+    @common.requireInstrumentation
+    def testJPArray_getArrayItem(self):
+        ja = JArray(JInt)(5)
+        _jpype.fault("PyJPArray_getArrayItem")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            print(ja[0])
+        _jpype.fault("PyJPModule_getContext")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            print(ja[0])
+
+    @common.requireInstrumentation
+    def testJPArray_assignSubscript(self):
+        ja = JArray(JInt)(5)
+        _jpype.fault("PyJPArray_assignSubscript")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            ja[0:2] = 1
+        _jpype.fault("PyJPArray_assignSubscript")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            ja[0] = 1
+        _jpype.fault("PyJPModule_getContext")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            ja[0:2] = 1
+
+    @common.requireInstrumentation
+    def testJPArray_getBuffer(self):
+        _jpype.fault("PyJPArray_getBuffer")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            ja = JArray(JInt, 2)(5)
+            m = memoryview(ja)
+            # codeql[py/unnecessary-delete]
+            del m
+
+    @common.requireInstrumentation
+    def testJPArrayPrimitive_getBuffer(self):
+        _jpype.fault("PyJPArrayPrimitive_getBuffer")
+
+        def f():
+            ja = JArray(JInt)(5)
+            m = memoryview(ja)
+            # codeql[py/unnecessary-delete]
+            del m
+        with self.assertRaisesRegex(SystemError, "fault"):
+            f()
+        with self.assertRaises(BufferError):
+            memoryview(JArray(JInt, 2)([[1, 2], [1], [1, 2, 3]]))
+        _jpype.fault("PyJPModule_getContext")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            f()
+
+    @common.requireInstrumentation
+    def testJPArray_null(self):
+        _jpype.fault("PyJPArray_init.null")
+        null = JArray(JInt)(object())
+        with self.assertRaises(ValueError):
+            len(null)
+        with self.assertRaises(ValueError):
+            null[0]
+        with self.assertRaises(ValueError):
+            null[0] = 1
+        with self.assertRaises(ValueError):
+            memoryview(null)
+        null = JArray(JObject)(object())
+        with self.assertRaises(ValueError):
+            memoryview(null)
+        _jpype.fault("PyJPModule_getContext")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            memoryview(null)
+        # Not exercisable: a Java slot left unassigned this way is
+        # indistinguishable from a legitimate Java null once the wrapper's
+        # class comes from its type rather than per-instance storage (see
+        # PyJPValue_getJValue in pyjp_value.cpp), so the raw C-level str()
+        # no longer errors here (JArray's own __str__ override still does).
+        self.assertEqual(_jpype._JObject.__str__(null), 'null')
+        self.assertEqual(hash(null), hash(None))
+
+    @common.requireInstrumentation
+    def testJPArrayNew(self):
+        ja = JArray(JInt)
+        _jpype.fault("JPArray::JPArray")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            ja(5)
+        j = ja(5)
+        _jpype.fault("JPArray::JPArraySlice")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            j[0:2:1]
+
+    @common.requireInstrumentation
+    def testJArrayClassConvertToVector(self):
+        Path = JClass("java.nio.file.Paths")
+        _jpype.fault("JPArrayClass::convertToJavaVector")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            Path.get("foo", "bar")
+
+    @common.requireInstrumentation
+    def testJArrayGetJavaConversion(self):
+        ja = JArray(JInt)
+        _jpype.fault("JPArrayClass::findJavaConversion")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            ja._canConvertToJava(object())
+
+    @common.requireInstrumentation
+    def testJArrayConvertToPythonObject(self):
+        jl = JClass('java.util.ArrayList')()
+        jl.add(JArray(JInt)(3))
+        _jpype.fault("JPArrayClass::convertToPythonObject")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            jl.get(0)
+
+    @common.requireInstrumentation
+    def testArrayOfFaults(self):
+        b = bytes([1, 2, 3])
+        _jpype.fault("JPJavaFrame::assemble")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            JArray.of(b, JInt)
+        _jpype.fault("JPBooleanType::newMultiArray")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            JArray.of(b, JBoolean)
+        _jpype.fault("JPCharType::newMultiArray")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            JArray.of(b, JChar)
+        _jpype.fault("JPByteType::newMultiArray")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            JArray.of(b, JByte)
+        _jpype.fault("JPShortType::newMultiArray")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            JArray.of(b, JShort)
+        _jpype.fault("JPIntType::newMultiArray")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            JArray.of(b, JInt)
+        _jpype.fault("JPLongType::newMultiArray")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            JArray.of(b, JLong)
+        _jpype.fault("JPFloatType::newMultiArray")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            JArray.of(b, JFloat)
+        _jpype.fault("JPDoubleType::newMultiArray")
+        with self.assertRaisesRegex(SystemError, "fault"):
+            JArray.of(b, JDouble)
