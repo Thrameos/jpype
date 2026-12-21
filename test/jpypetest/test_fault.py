@@ -67,7 +67,7 @@ class FaultTestCase(common.JPypeTestCase):
     @classmethod
     def setUpClass(cls):
         # Runs in the subrun child, which has no conftest and thus no JVM.
-        subrun.startJVM(convertStrings=False)
+        subrun.startJVM(cls, convertStrings=False)
 
     def testChildRunsWithOptionsOfPytestProcess(self):
         import json

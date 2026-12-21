@@ -16,7 +16,9 @@
 #
 # *****************************************************************************
 import os
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import subrun
@@ -25,7 +27,7 @@ import subrun
 def _startAndReport():
     """Runs in a child: start the JVM like a test class does, report it."""
     import jpype
-    subrun.startJVM(convertStrings=False)
+    subrun.startJVM("test_subrun.Probe", convertStrings=False)
     bean = jpype.JClass("java.lang.management.ManagementFactory")
     return [str(i) for i in bean.getRuntimeMXBean().getInputArguments()]
 
@@ -57,3 +59,21 @@ class SubrunJVMOptionsTestCase(unittest.TestCase):
             seen = _inChild(_startAndReport)
         self.assertIn("-ea", seen)
         self.assertNotIn("-Xcheck:jni", seen)
+
+    def testChildWritesItsOwnCoverageFile(self):
+        import jpype
+        lib = Path(__file__).parent / "../../lib"
+        jar = (lib / "org.jacoco.agent-0.8.5-runtime.jar").resolve()
+        classes = (Path(__file__).parent / "../classes").resolve()
+        if not jar.exists():
+            raise unittest.SkipTest("JaCoCo agent not available")
+        with tempfile.TemporaryDirectory() as tmp:
+            agent = ("-javaagent:%s=destfile=%s/jacoco.exec,includes=org.jpype.*"
+                     % (jar, tmp))
+            args = [jpype.getDefaultJVMPath(), "-ea", agent,
+                    "-Djava.class.path=%s" % classes]
+            with mock.patch.dict(os.environ):
+                subrun.publishJVMOptions(args, {})
+                _inChild(_startAndReport)
+            self.assertTrue((Path(tmp) / "jacoco-test_subrun.Probe.exec").exists())
+            self.assertFalse((Path(tmp) / "jacoco.exec").exists())
