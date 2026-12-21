@@ -227,6 +227,10 @@ class ProxyCallsTestCase(common.JPypeTestCase):
                 with self.assertRaisesRegex(ValueError, "boom"):
                     call("callThrows", "boom")
 
+    # Thread-unsafe: _jpype.fault arms one trigger for the whole process, which
+    # any thread can consume, and the fixtures built by setUp stay with this class,
+    # so the test cannot move to a subrun class.
+    @common.threadUnsafe
     @common.requireInstrumentation
     def testDirectCall(self):
         # A call on a proxy does not go through reflection: entering the

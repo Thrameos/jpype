@@ -144,6 +144,10 @@ class JCallerSensitiveCase(common.JPypeTestCase):
         with self.assertRaisesRegex(jpype.JClass("java.lang.IllegalStateException"), "boom"):
             self.obj.callThrows("boom")
 
+    # Thread-unsafe: _jpype.fault arms one trigger for the whole process, which
+    # any thread can consume, and the fixtures built by setUp stay with this class,
+    # so the test cannot move to a subrun class.
+    @common.threadUnsafe
     @common.requireInstrumentation
     def testReflectivePath(self):
         # Entering the reflective call raises while this fault is set.
@@ -214,6 +218,10 @@ class JCallerSensitiveInterfaceCase(common.JPypeTestCase):
         bound = jpype.JObject(self.impl, Intf)
         yield "bound", lambda method, *args: getattr(bound, method)(*args)
 
+    # Thread-unsafe: _jpype.fault arms one trigger for the whole process, which
+    # any thread can consume, and the fixtures built by setUp stay with this class,
+    # so the test cannot move to a subrun class.
+    @common.threadUnsafe
     @common.requireInstrumentation
     def testReflectivePath(self):
         # Entering the reflective call raises while this fault is set.
