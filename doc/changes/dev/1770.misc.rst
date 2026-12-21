@@ -1,0 +1,10 @@
+The fault-injection tests of ``test_fault.py`` run in their own JVM, so an
+injected fault there can no longer leave a class failed for unrelated tests.
+Other test files that arm faults still share the JVM of the pytest process.
+The JVM of a ``subrun`` class starts with the options of the pytest process
+(``--checkjni``, the memory options and ``--classpath``) when the class asks
+for it with ``subrun.startJVM``, and a mark on a test function of such a class
+is now seen by pytest.  With ``--jacoco`` the child writes its Java coverage to
+``build/coverage/jacoco-<module>.<class>.exec`` and the report step merges the
+``build/coverage/jacoco*.exec`` files.  ``--fast`` skips these tests, as it
+skips every ``subrun`` class.

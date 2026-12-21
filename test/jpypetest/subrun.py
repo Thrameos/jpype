@@ -27,6 +27,9 @@ import unittest
 import common
 from contextlib import redirect_stdout
 import io
+import json
+import re
+from pathlib import Path
 
 _modules = {}  # type: ignore[var-annotated]
 
@@ -45,6 +48,69 @@ def _import(filename):
     _modules[filename] = origin
     return origin
 
+
+#: Environment variable in which the pytest process publishes the arguments
+#: of its own ``startJVM`` call.  A child started with the ``spawn`` method
+#: inherits the environment and nothing else of the parent, so this is the
+#: smallest channel that reaches it: no file to place, find and clean up.
+OPTIONS_ENV = "JPYPE_TEST_JVM_OPTIONS"
+
+
+def publishJVMOptions(args, kwargs):
+    """Make the JVM arguments of the pytest process known to the children.
+
+    Called by ``conftest.py`` right before it starts the JVM, so that a
+    ``subrun`` child asking for :func:`startJVM` runs under the same JVM
+    options (``--checkjni``, memory limits, ``--classpath``) as the tests
+    in the parent.
+    """
+    os.environ[OPTIONS_ENV] = json.dumps([list(args), dict(kwargs)])
+
+
+def _coverageArgument(arg, ident):
+    """Point the JaCoCo agent argument at a file of this child.
+
+    The agent of the pytest process writes ``jacoco.exec``.  A child writes
+    ``jacoco-<ident>.exec`` next to it, named from its test module and
+    class, so that the report step can merge all of them and no child
+    contends for the file of another process.
+    """
+    return re.sub(r"destfile=(.*?)jacoco\.exec",
+                  lambda m: "destfile=%sjacoco-%s.exec" % (m.group(1), ident),
+                  arg)
+
+
+def startJVM(where, **kwargs):
+    """Start the JVM of a ``subrun`` child like the pytest process did.
+
+    ``where`` is the decorated test class that asks, or a string naming the
+    caller as ``<module>.<class>``; it names the child's coverage file.
+    Keyword arguments override those of the parent's ``startJVM`` call.
+    Without a published set of options (the child was not started by
+    pytest) the JVM gets ``-ea`` and the test classes.
+    """
+    import jpype
+    ident = where if isinstance(where, str) else (
+        "%s.%s" % (where.__module__, where.__name__))
+    published = os.environ.get(OPTIONS_ENV)
+    if published:
+        args, parent_kwargs = json.loads(published)
+        parent_kwargs.update(kwargs)
+        kwargs = parent_kwargs
+    else:
+        classes = Path(__file__).parent / "../classes"
+        assert classes.exists()
+        args = ["-ea"]
+        kwargs.setdefault("classpath", str(classes.resolve()))
+    coverage = any(a.startswith("-javaagent:") and "jacoco" in a for a in args)
+    args = [_coverageArgument(a, ident) if a.startswith("-javaagent:") else a
+            for a in args]
+    jpype.startJVM(*args, **kwargs)
+    if coverage:
+        # JaCoCo writes from its own exit hook, which runs concurrently with
+        # JPype's shutdown; write again after it, as the pytest process does.
+        jpype.JClass("org.jpype.JPypeContext").getInstance()._addPost(
+            jpype.JClass("jpype.coverage.JacocoDump")())
 
 class _RemoteTraceback(Exception):
     """Carries the traceback text of an exception raised in the child."""
@@ -244,6 +310,10 @@ def _prepare(orig, individual=False):
         if k.startswith("test") and callable(v):
             test = ProxyMethod("_" + k)
             test.__name__ = k
+            # pytest reads marks from the object it collects, which is this
+            # proxy and not the function that is stored under "_" + k.
+            if hasattr(v, "pytestmark"):
+                test.pytestmark = v.pytestmark
             type.__setattr__(ProxyClass, k, test)
             type.__setattr__(ProxyClass, "_" + k, v)
 

@@ -20,6 +20,7 @@ import pytest
 
 import common
 import jpype
+import subrun
 
 
 def pytest_addoption(parser):
@@ -32,7 +33,8 @@ def pytest_addoption(parser):
     parser.addoption('--checkjni', action="store_true",
                      default=False, help="Enable JNI checking")
     parser.addoption('--fast', action="store_true",
-                     default=False, help="Skip subrun tests")
+                     default=False, help="Skip subrun tests, which includes the fault-injection "
+                          "tests of test_fault.py")
     # Run the whole suite under other startup settings, to find behaviour
     # that depends on them; CI does so via option_sets in
     # .github/workflows/build.yml.
@@ -141,6 +143,7 @@ def _start_jvm(config):
     if jvm_args or interrupt is not None:
         logger.info("Extra startup settings: jvm args %s, interrupt=%s",
                     jvm_args, interrupt)
+    subrun.publishJVMOptions([jvm_path, *args], kwargs)
     _jpype.enableStacktraces(True)
     jpype.startJVM(jvm_path, *args, **kwargs)
     if jacoco:

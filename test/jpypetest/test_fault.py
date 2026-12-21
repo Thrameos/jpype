@@ -68,9 +68,22 @@ class FaultTestCase(common.JPypeTestCase):
     @classmethod
     def setUpClass(cls):
         # Runs in the subrun child, which has no conftest and thus no JVM.
-        classes = Path(__file__).parent / "../classes"
-        assert classes.exists()
-        jpype.startJVM("-ea", classpath=classes.absolute(), convertStrings=False)
+        subrun.startJVM(cls, convertStrings=False)
+
+    def testChildRunsWithOptionsOfPytestProcess(self):
+        import json
+        import os
+        published = os.environ.get(subrun.OPTIONS_ENV)
+        if not published:
+            raise unittest.SkipTest("not started by pytest")
+        args, _ = json.loads(published)
+        bean = JClass("java.lang.management.ManagementFactory")
+        seen = [str(i) for i in bean.getRuntimeMXBean().getInputArguments()]
+        for arg in args[1:]:
+            if arg.startswith(("-javaagent:", "-Djava.class.path=")):
+                continue
+            self.assertIn(arg, seen)
+
 
     @common.requireInstrumentation
     def testJPArray_new(self):
