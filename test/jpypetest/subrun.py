@@ -27,6 +27,8 @@ import unittest
 import common
 from contextlib import redirect_stdout
 import io
+import json
+from pathlib import Path
 
 _modules = {}  # type: ignore[var-annotated]
 
@@ -44,6 +46,45 @@ def _import(filename):
     spec.loader.exec_module(origin)
     _modules[filename] = origin
     return origin
+
+
+#: Environment variable in which the pytest process publishes the arguments
+#: of its own ``startJVM`` call.  A child started with the ``spawn`` method
+#: inherits the environment and nothing else of the parent, so this is the
+#: smallest channel that reaches it: no file to place, find and clean up.
+OPTIONS_ENV = "JPYPE_TEST_JVM_OPTIONS"
+
+
+def publishJVMOptions(args, kwargs):
+    """Make the JVM arguments of the pytest process known to the children.
+
+    Called by ``conftest.py`` right before it starts the JVM, so that a
+    ``subrun`` child asking for :func:`startJVM` runs under the same JVM
+    options (``--checkjni``, memory limits, ``--classpath``) as the tests
+    in the parent.
+    """
+    os.environ[OPTIONS_ENV] = json.dumps([list(args), dict(kwargs)])
+
+
+def startJVM(**kwargs):
+    """Start the JVM of a ``subrun`` child like the pytest process did.
+
+    Keyword arguments override those of the parent's ``startJVM`` call.
+    Without a published set of options (the child was not started by
+    pytest) the JVM gets ``-ea`` and the test classes.
+    """
+    import jpype
+    published = os.environ.get(OPTIONS_ENV)
+    if published:
+        args, parent_kwargs = json.loads(published)
+        parent_kwargs.update(kwargs)
+        kwargs = parent_kwargs
+    else:
+        classes = Path(__file__).parent / "../classes"
+        assert classes.exists()
+        args = ["-ea"]
+        kwargs.setdefault("classpath", str(classes.resolve()))
+    jpype.startJVM(*args, **kwargs)
 
 
 class _RemoteTraceback(Exception):

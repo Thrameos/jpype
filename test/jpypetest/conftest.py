@@ -20,6 +20,7 @@ import pytest
 
 import common
 import jpype
+import subrun
 
 
 def pytest_addoption(parser):
@@ -137,6 +138,7 @@ def jvm_session(request):
     if jvm_args or interrupt is not None:
         logger.info("Extra startup settings: jvm args %s, interrupt=%s",
                     jvm_args, interrupt)
+    subrun.publishJVMOptions([jvm_path, *args], kwargs)
     _jpype.enableStacktraces(True)
     jpype.startJVM(jvm_path, *args, **kwargs)
     if jacoco:
