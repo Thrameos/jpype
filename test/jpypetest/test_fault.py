@@ -16,7 +16,6 @@
 #
 # *****************************************************************************
 import unittest
-from pathlib import Path
 
 import _jpype
 import jpype
@@ -83,7 +82,6 @@ class FaultTestCase(common.JPypeTestCase):
             if arg.startswith(("-javaagent:", "-Djava.class.path=")):
                 continue
             self.assertIn(arg, seen)
-
 
     @common.requireInstrumentation
     def testJPArray_new(self):
