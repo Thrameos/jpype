@@ -33,8 +33,7 @@ def pytest_addoption(parser):
     parser.addoption('--checkjni', action="store_true",
                      default=False, help="Enable JNI checking")
     parser.addoption('--fast', action="store_true",
-                     default=False, help="Skip subrun tests, which includes the fault-injection "
-                          "tests of test_fault.py")
+                     default=False, help="Skip subrun tests, which includes the fault-injection tests")
     # Run the whole suite under other startup settings, to find behaviour
     # that depends on them; CI does so via option_sets in
     # .github/workflows/build.yml.
