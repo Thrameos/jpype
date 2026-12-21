@@ -1,4 +1,7 @@
-The test suite can run under ``pytest --parallel-threads`` (pytest-run-parallel):
-tests that change process-wide state are marked thread-unsafe, and the
-fault-injection tests run in their own JVM so a fault cannot leave a class
-failed for later tests.
+The test suite is prepared for ``pytest --parallel-threads`` (pytest-run-parallel).
+The JVM starts before the tests are collected, so the plugin can inspect them
+(also with ``--collect-only --parallel-threads``).  Tests that change
+process-wide state are marked thread-unsafe and run in one thread.  The tests
+that arm ``_jpype.fault`` run in a JVM of their own, which extends the change
+of #1770 from ``test_fault.py`` to the other test files; the two that need the
+fixtures of their test case are marked thread-unsafe instead.
