@@ -7,4 +7,5 @@ is now seen by pytest.  With ``--jacoco`` the child writes its Java coverage to
 ``build/coverage/jacoco-<module>.<class>.exec`` and the report step merges the
 ``build/coverage/jacoco*.exec`` files.  ``--fast`` skips the subrun
 tests, which include most of the fault-injection tests; the few that need the
-fixtures of their class run in the shared JVM.
+fixtures of their class run in the shared JVM.  Java code reached only by the
+fault tests is then not exercised, so a coverage run must not use ``--fast``.
