@@ -306,6 +306,10 @@ def _prepare(orig, individual=False):
         if k.startswith("test"):
             test = ProxyMethod("_" + k)
             test.__name__ = k
+            # pytest reads marks from the object it collects, which is this
+            # proxy and not the function that is stored under "_" + k.
+            if hasattr(v, "pytestmark"):
+                test.pytestmark = v.pytestmark
             type.__setattr__(ProxyClass, k, test)
             type.__setattr__(ProxyClass, "_" + k, v)
 

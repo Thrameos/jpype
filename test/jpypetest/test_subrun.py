@@ -21,6 +21,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import pytest
 import subrun
 
 
@@ -77,3 +78,24 @@ class SubrunJVMOptionsTestCase(unittest.TestCase):
                 _inChild(_startAndReport)
             self.assertTrue((Path(tmp) / "jacoco-test_subrun.Probe.exec").exists())
             self.assertFalse((Path(tmp) / "jacoco.exec").exists())
+
+
+@subrun.TestCase
+class MarkedTestCase(unittest.TestCase):
+    @pytest.mark.skipif(False, reason="carried to pytest")
+    def testMarked(self):
+        pass
+
+    def testUnmarked(self):
+        pass
+
+
+class SubrunMarksTestCase(unittest.TestCase):
+    """Marks on the test functions of a subrun class reach pytest."""
+
+    def testMarkOfTestFunctionIsCollected(self):
+        marks = [m.name for m in getattr(MarkedTestCase.testMarked, "pytestmark", [])]
+        self.assertEqual(marks, ["skipif"])
+
+    def testUnmarkedFunctionHasNoMark(self):
+        self.assertFalse(hasattr(MarkedTestCase.testUnmarked, "pytestmark"))
