@@ -168,7 +168,8 @@ def _execute(inQueue, outQueue):
 
 
 class Client(object):
-    def __init__(self):
+    def __init__(self, timeout=None):
+        self._timeout = timeout
         self.start()
 
     def start(self):
@@ -182,7 +183,8 @@ class Client(object):
         # env var before the test runs (individual=True's restart() calls
         # start() again per test) rather than plumbing a parameter through
         # every layer between the sweep driver and this IPC client.
-        self.timeout = float(os.environ.get('JPYPE_SUBRUN_TIMEOUT', '20'))
+        self.timeout = float(self._timeout or
+                             os.environ.get('JPYPE_SUBRUN_TIMEOUT', '20'))
 
     def execute(self, function, *args, **kwargs):
         self.inQueue.put([function.__name__, os.path.abspath(
@@ -257,7 +259,7 @@ def _hook(filename, clsname, funcname, *args):
     getattr(inst, funcname)(*args)
 
 
-def _prepare(orig, individual=False):
+def _prepare(orig, individual=False, timeout=None):
     clsname = orig.__name__
     filename = os.path.abspath(inspect.getfile(orig))
 
@@ -273,7 +275,7 @@ def _prepare(orig, individual=False):
 
         @classmethod
         def setUpClass(cls):
-            ProxyClass._client = Client()
+            ProxyClass._client = Client(timeout)
             ProxyClass._client.execute(_hook, filename, clsname, '_setUpClass')
 
         def setUp(self):

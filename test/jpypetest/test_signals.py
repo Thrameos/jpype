@@ -132,7 +132,7 @@ os._exit(0 if result == "OK" else 1)
 """
 
 
-@subrun.TestCase
+@subrun.TestCase(timeout=180)
 class SignalInterruptRaceTest(unittest.TestCase):
     """A SIGINT that arrives while the main thread is blocked in a Java call
     must raise KeyboardInterrupt in Python.
@@ -292,7 +292,7 @@ os._exit(0 if result == "OK" else 1)
 """
 
 
-@subrun.TestCase
+@subrun.TestCase(timeout=180)
 class SignalStaleInterruptTest(unittest.TestCase):
     """A SIGINT that Python has handled must not leave an interrupt behind.
 

@@ -99,3 +99,28 @@ class SubrunMarksTestCase(unittest.TestCase):
 
     def testUnmarkedFunctionHasNoMark(self):
         self.assertFalse(hasattr(MarkedTestCase.testUnmarked, "pytestmark"))
+
+
+@subrun.TestCase(timeout=45)
+class TimeoutTestCase(unittest.TestCase):
+    """Has no tests; only its decorator is looked at."""
+
+
+class SubrunTimeoutTestCase(unittest.TestCase):
+    """A class can ask for a longer wait than the default of 20 seconds."""
+
+    def testDefaultTimeout(self):
+        with mock.patch.dict(os.environ):
+            os.environ.pop("JPYPE_SUBRUN_TIMEOUT", None)
+            client = subrun.Client()
+            try:
+                self.assertEqual(client.timeout, 20.0)
+            finally:
+                client.stop()
+
+    def testTimeoutOfTheDecoratorReachesTheClient(self):
+        TimeoutTestCase.setUpClass()
+        try:
+            self.assertEqual(TimeoutTestCase._client.timeout, 45.0)
+        finally:
+            TimeoutTestCase._client.stop()
