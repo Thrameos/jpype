@@ -268,8 +268,9 @@ result = "OK"
 for i in range(trials):
     timer = threading.Timer(random.uniform(0.005, 0.02), os.kill,
                             (os.getpid(), signal.SIGINT))
-    timer.start()
     try:
+        # On a slow machine the SIGINT can arrive before start() returns.
+        timer.start()
         spin(5.0)
         result = "trial %d: the SIGINT was not delivered" % i
         break
