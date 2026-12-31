@@ -64,10 +64,12 @@ def run_child(tmp, hook, case):
 
 def ok(rc, out):
     """The process lives, and each throw gives the Java exception or the
-    error of the customizer."""
+    error of the customizer.  Java sees a Python error as PyExceptionProxy,
+    which carries no text."""
     throws = [x for x in out if x.startswith(("python caught", "java caught"))]
     return rc == 0 and len(throws) == 2 and all(
-        "Bad" in x or "ZeroDivisionError" in x for x in throws)
+        "Bad" in x or "ZeroDivisionError" in x or "PyExceptionProxy" in x
+        for x in throws)
 
 
 def main(tmp):
