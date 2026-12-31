@@ -259,7 +259,7 @@ static int PyJPArray_assignSubscript(PyJPArray *self, PyObject *item, PyObject *
 	{
 		jobject v1 = PyJPValue_getJValue(frame, (PyObject *)self).l;
 		jobject v2 = PyJPValue_getJValue(frame, value).l;
-		if (frame.equals(v1, v2))
+		if (frame.IsSameObject(v1, v2))
 			JP_RAISE(PyExc_ValueError, "self assignment not support currently");
 	}
 

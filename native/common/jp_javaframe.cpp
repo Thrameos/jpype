@@ -1147,7 +1147,11 @@ public:
 
 string JPJavaFrame::toString(jobject o)
 {
-	auto str = (jstring) CallObjectMethodA(o, getContext()->m_Object_ToStringID, nullptr);
+	jstring str;
+	{
+		JPPyCallRelease call;
+		str = (jstring) CallObjectMethodA(o, getContext()->m_Object_ToStringID, nullptr);
+	}
 	if (str == nullptr)
 		return "null";
 	return toStringUTF8(str);
@@ -1219,6 +1223,8 @@ string JPJavaFrame::describeMessage(jthrowable th)
 {
 	JP_JNI_NOOP("");
 	// getMessage() is user code too, and the default toString() calls it.
+	// Nothing below uses Python.
+	JPPyCallRelease call;
 	JPContext* context = getContext();
 	if (context->m_Throwable_GetMessageID != nullptr)
 	{
@@ -1262,8 +1268,9 @@ jobject JPJavaFrame::toCharArray(jstring jstr)
 	return CallObjectMethodA(jstr, getContext()->m_String_ToCharArrayID, nullptr);
 }
 
-bool JPJavaFrame::equals(jobject o1, jobject o2 )
+bool JPJavaFrame::equals(jobject o1, jobject o2)
 {
+	JPPyCallRelease call;
 	jvalue args;
 	args.l = o2;
 	return CallBooleanMethodA(o1, getContext()->m_Object_EqualsID, &args) != 0;
@@ -1271,6 +1278,7 @@ bool JPJavaFrame::equals(jobject o1, jobject o2 )
 
 jint JPJavaFrame::hashCode(jobject o)
 {
+	JPPyCallRelease call;
 	return CallIntMethodA(o, getContext()->m_Object_HashCodeID, nullptr);
 }
 
@@ -1356,6 +1364,9 @@ JPClass *JPJavaFrame::findClassForObject(jobject obj)
 jint JPJavaFrame::compareTo(jobject obj, jobject obj2)
 {
 	JP_JNI_RAISE();
+	// Kept to the end: the JNI calls below are not checked for a JVM that was
+	// shut down meanwhile, and could then block with the GIL held.
+	JPPyCallRelease call;
 	jvalue v;
 	v.l = obj2;
 	jint ret = m_Env->CallIntMethodA(obj, getContext()->m_CompareToID, &v);
@@ -1369,7 +1380,15 @@ jint JPJavaFrame::compareTo(jobject obj, jobject obj2)
 
 jthrowable JPJavaFrame::getCause(jthrowable th)
 {
-	return (jthrowable) CallObjectMethodA((jobject) th, getContext()->m_Throwable_GetCauseID, nullptr);
+	// A user may have overridden it, and Throwable's own is synchronized.
+	jthrowable cause;
+	{
+		JPPyCallRelease call;
+		cause = (jthrowable) CallObjectMethodA((jobject) th, getContext()->m_Throwable_GetCauseID, nullptr);
+	}
+	// The JVM may have been shut down meanwhile, which deletes the classes.
+	JP_JNI_RAISE();
+	return cause;
 }
 
 jstring JPJavaFrame::getMessage(jthrowable th)
@@ -1399,8 +1418,17 @@ jobject JPJavaFrame::getPackageObject(jobject pkg, const string& str)
 {
 	jvalue v;
 	v.l = fromStringUTF8(str);
-	JAVA_RETURN(jobject, "JPJavaFrame::getPackageObject",
-			CallObjectMethodA(pkg, getContext()->m_Package_GetObjectID, &v));
+	// The caller borrowed pkg from the module, which another thread can change.
+	pkg = NewLocalRef(pkg);
+	jobject obj;
+	{
+		// This runs the static initializer of a class.
+		JPPyCallRelease call;
+		obj = CallObjectMethodA(pkg, getContext()->m_Package_GetObjectID, &v);
+	}
+	// The JVM may have been shut down meanwhile, which deletes the classes.
+	JP_JNI_RAISE();
+	return obj;
 }
 
 jarray JPJavaFrame::getPackageContents(jobject pkg)
