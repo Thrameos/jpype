@@ -154,7 +154,8 @@ def isJVMStarted():
     # isJVMStarted would seem to imply that the JVM was started at some
     # point without regard to whether it has been shutdown.
     #
-    return _jpype.isStarted()
+    # False to other threads until startJVM() has set up what they need.
+    return _jpype._isStartupDone()
 
 
 def _getOption(args, var, sep=None, keep=False):
@@ -496,12 +497,16 @@ def startJVM(
         # Keep the current locale settings, else Java will replace them.
         prior = [locale.getlocale(i) for i in categories]
         # Start the JVM
-        _jpype.startup(jvmpath, tuple(jvm_args + extra_jvm_args),
-                       ignoreUnrecognized, convertStrings, interrupt, tmp)
-        # Collect required resources for operation
-        initializeResources(
-            worker_started=threading.current_thread() is not threading.main_thread()
-        )
+        try:
+            _jpype.startup(jvmpath, tuple(jvm_args + extra_jvm_args),
+                           ignoreUnrecognized, convertStrings, interrupt, tmp)
+            # Collect required resources for operation
+            initializeResources(
+                worker_started=threading.current_thread() is not threading.main_thread()
+            )
+        finally:
+            # After a failed start every thread gets the starter's answer.
+            _jpype._markStartupDone()
         # Restore locale
         for i, j in zip(categories, prior):
             try:
@@ -629,15 +634,18 @@ def initializeResources(*, worker_started=False):
         current.setName(name)
         current.setContextClassLoader(loader)
 
+    _jpype.JClass('org.jpype.JPypeKeywords').setKeywords(
+        list(_pykeywords._KEYWORDS))
+
     # Before the initializers, which may look up classes by name.
     _jpype.JPypeContext = _jpype.JClass('org.jpype.JPypeContext').getInstance()
     _jpype.JPypeClassLoader = _jpype.JPypeContext.getClassLoader()
 
+    # Everything another thread needs is set up.  This comes before the
+    # initializers, which may start a thread that asks and wait for it.
+    _jpype._markStartupDone()
     _releaseStartClassPathLock()
     _jinit.runJVMInitializers()
-
-    _jpype.JClass('org.jpype.JPypeKeywords').setKeywords(
-        list(_pykeywords._KEYWORDS))
 
     # Everything succeeded so started is now true.
     _JVM_started = True

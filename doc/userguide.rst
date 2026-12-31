@@ -2931,6 +2931,8 @@ Checking JVM State
 Use the following functions to check the status of the JVM:
 
 - **``jpype.isJVMStarted()``**: Returns ``True`` if the JVM is running.
+  While one thread is in ``startJVM()``, other threads get ``False`` until Java
+  can be used, so a thread can wait for ``True``. Start the JVM from one thread.
 - **``jpype.getJVMVersion()``**: Retrieves the version of the running JVM.
 
 Example:

@@ -159,13 +159,32 @@ JPContext::~JPContext()
 	delete m_GC;
 }
 
+// Set on the thread which starts the JVM, which sees it as started at once.
+static thread_local bool t_StartingThread = false;
+
 bool JPContext::isRunning()
 {
-	if (m_JavaVM == nullptr || !m_Running)
-	{
-		return false;
-	}
-	return true;
+	// The flag first, so that the read of m_JavaVM is ordered after it.
+	return m_Running.load(std::memory_order_acquire) && m_JavaVM != nullptr;
+}
+
+bool JPContext::isStartupDone()
+{
+	return isRunning()
+			&& (t_StartingThread || m_StartupDone.load(std::memory_order_acquire));
+}
+
+void JPContext::markRunning()
+{
+	t_StartingThread = true;
+	// A start that failed before this point has marked its end.
+	m_StartupDone.store(false, std::memory_order_relaxed);
+	m_Running.store(true, std::memory_order_release);
+}
+
+void JPContext::markStartupDone()
+{
+	m_StartupDone.store(true, std::memory_order_release);
 }
 
 // The exception type is defined in Python, after the extension module has
@@ -372,7 +391,7 @@ void JPContext::startJVM(const string& vmPath, const StringVector& args,
 	}
 
 	// Mark running for assert
-	m_Running = true;
+	markRunning();
 
 #ifndef WIN32
 	snapshotSignals(jvmSignalSnapshot);
@@ -400,7 +419,7 @@ void JPContext::attachJVM(JNIEnv* env)
 	// a successful launch, but attachJVM() (currently only called from
 	// PyJPModule_bootstrap() on Android) never did, so every Java call
 	// after a successful Android bootstrap failed with JVMNotRunning.
-	m_Running = true;
+	markRunning();
 	initializeResources(env, false);
 }
 
@@ -590,7 +609,7 @@ void JPContext::initializeResources(JNIEnv* env, bool interrupt)
 
 void JPContext::onShutdown()
 {
-	m_Running = false;
+	m_Running.store(false, std::memory_order_release);
 	m_GC->shutdown();
 }
 
@@ -654,7 +673,7 @@ void JPContext::shutdownJVM(bool destroyJVM, bool freeJVM)
 		// The Java shutdown hook normally clears m_Running, but it is skipped
 		// if a user shutdown hook throws first; the JVM is gone either way.
 		m_Destroyed = true;
-		m_Running = false;
+		m_Running.store(false, std::memory_order_release);
 		// This thread holds the GIL again.  The hook normally closed the
 		// interface already; set it here for a hook that did not get to it.
 		m_JNIClosed.store(true);

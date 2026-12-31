@@ -15,9 +15,9 @@
  *****************************************************************************/
 #ifndef JP_CONTEXT_H
 #define JP_CONTEXT_H
+#include <atomic>
 #include <jpype.h>
 #include <list>
-#include <atomic>
 
 /** JPClass is a bit heavy when we just need to hold a
  * class reference.  It causes issues during bootstrap. Thus we
@@ -122,6 +122,10 @@ public:
 
     // JVM control functions
 	bool isRunning();
+	// The answer to isJVMStarted() for the calling thread.
+	bool isStartupDone();
+	// Publishes the end of startup to the other threads.
+	void markStartupDone();
 	void startJVM(const string& vmPath, const StringVector& args,
 			bool ignoreUnrecognized, bool convertStrings, bool interrupt);
 	void attachJVM(JNIEnv* env);
@@ -301,7 +305,12 @@ public:
 	static bool holdsRight();
 
 private:
-	std::atomic<bool> m_Running{};
+	// Both are stored with release order and read with acquire order.
+	// m_Running: the JVM is up and may be used.  m_StartupDone: everything
+	// set up before it was stored is visible to a thread which reads True.
+	std::atomic<bool> m_Running{false};
+	std::atomic<bool> m_StartupDone{false};
+	void markRunning();
 	std::atomic<bool> m_JNIClosed{};
 	bool m_ConvertStrings{};
 	bool m_Embedded;
