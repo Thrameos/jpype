@@ -5,6 +5,14 @@
 
 	<!-- src can't be "java" as it breaks nose tests -->
 	<property name="src" location="jpype_module/src/main/java"/>
+	<!-- Sources that need a newer JDK than JAVA_VERSION.  They are compiled at
+	     their own release level into the same jar and only loaded reflectively
+	     after a runtime version check, so the rest of the jar keeps running on
+	     the oldest supported Java.  A JDK older than 24 simply skips them. -->
+	<property name="src24" location="jpype_module/src/main/java24"/>
+	<condition property="has.java24">
+		<javaversion atleast="24"/>
+	</condition>
 	<property name="build" location="build"/>
 
 	<!-- Line number tables are needed by JaCoCo to report line coverage.
@@ -42,7 +50,19 @@
 		</javac>
 	</target>
 
-	<target name="jar" depends="compile">
+	<target name="compile24" depends="compile" if="has.java24">
+		<javac destdir="${build}/classes"
+			release="24"
+			includeantruntime="false"
+			debug="${javac.debug}"
+			debuglevel="lines,vars,source"
+			>
+			<src path="${src24}"/>
+			<classpath path="${build}/classes"/>
+		</javac>
+	</target>
+
+	<target name="jar" depends="compile,compile24">
 		<jar destfile="${build}/lib/org.jpype.jar"
 			basedir="${build}/classes">
 			<!-- Include entities.txt in jar. -->

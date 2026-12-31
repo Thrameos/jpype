@@ -49,5 +49,39 @@
             </plugin>
         </plugins>
     </build>
+    <profiles>
+        <!-- The class-file extension backend needs JDK 24+.  It is compiled at
+             release 24 into the same output, while the rest of the module stays
+             at maven.compiler.release; on an older JDK it is simply left out. -->
+        <profile>
+            <id>jdk24-extension-backend</id>
+            <activation>
+                <jdk>[24,)</jdk>
+            </activation>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-compiler-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>compile-java24</id>
+                                <phase>compile</phase>
+                                <goals>
+                                    <goal>compile</goal>
+                                </goals>
+                                <configuration>
+                                    <release>24</release>
+                                    <compileSourceRoots>
+                                        <compileSourceRoot>${project.basedir}/src/main/java24</compileSourceRoot>
+                                    </compileSourceRoots>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
     <name>jpype_module</name>
 </project>
