@@ -51,6 +51,9 @@ Full process:
     - [ ] Send the release to be evaluated
         ``git push``
     - [ ] Verify CI on GitHub Actions  ([CI](https://github.com/jpype-project/jpype/actions/workflows/build.yml))
+    - [ ] Check the downstream canary on the release branch, and triage
+          anything it reports (``doc/canary.md``):
+          ``gh workflow run canary.yml --ref releases/<version>``
 - [ ] Build, test and publish the release (see `Release workflow`_ below)
     - [ ] On GitHub, Actions -> Release -> Run workflow: choose the branch
           ``releases/<version>`` and tick "publish".  Or
