@@ -101,8 +101,6 @@ def case_c(tmp):
     C = J.Character
     n, c = jpype.JObject(None, C), C("a")
     result(greater=show(lambda: c > n), less=show(lambda: n < c),
-           empty=show(lambda: n == jpype.JObject(None, C)),
-           integers=show(lambda: jpype.JObject(None, J.Integer) == jpype.JObject(None, J.Integer)),
            control=show(lambda: C("a") == c))
 
 
@@ -110,7 +108,6 @@ def main(tmp):
     _, out = child(tmp, "c")
     ok = out.get("control") == "True"
     part("a boxed Character orders against null without an error", not out.get("greater", "raised").startswith("raised"), ok)
-    part("two empty Character are equal, two empty Integer are not", out.get("empty") != out.get("integers"), ok)
 
 
 if __name__ == "__main__":

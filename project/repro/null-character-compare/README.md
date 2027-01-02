@@ -1,12 +1,12 @@
-# An empty Character orders silently, and equals another empty one
+# An empty Character orders silently
 
-Wrong: `c > null` for a boxed `Character` `c` returns False without an error. Two empty `Character` are equal; two empty `Integer` are not.
+Wrong: `c > null` for a boxed `Character` `c` returns False without an error.
 
 Run: `python repro.py` with `JAVA_HOME` set.
 
-Expected: an error for the order, and the same answer for `==` as the other boxed types give.
+Expected: `TypeError`, as an empty `Integer` gives for `null < 1`.
 
-Seen: False for `c > null` and `null < c`; True for `null == null`, False for `Integer`. 3 of 3 runs on master.
+Seen: False for `c > null` and `null < c`. 3 of 3 runs on master.
 
 Control: two boxed `Character` of the same letter are equal.
 
